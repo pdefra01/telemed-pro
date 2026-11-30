@@ -19,6 +19,98 @@ function payerEmailOf(request) {
 }
 
 /**
+ * The adhesion request's own preapproval was cancelled (terminal at MP), so its
+ * link can never work again. Issue a NEW preapproval for the approved profile
+ * through the same reserve/finalize RPCs as the in-app re-enrollment: the
+ * adhesion_request_id unique index forbids a second row for the request, so the
+ * new row carries only profile_id. Never two live preapprovals per profile.
+ */
+async function reissuePreapprovalForProfile(ctx, adhesionRequestId) {
+  const { supabaseAdmin, mpFetch, publicAppUrl, nextBillingDate } = ctx;
+
+  const { data: request } = await supabaseAdmin
+    .from('adhesion_requests')
+    .select('titular_email, titular_dni, plan_type, payment_method, preferred_billing_day, approved_profile_id')
+    .eq('id', adhesionRequestId)
+    .single();
+  const profileId = request?.approved_profile_id;
+  if (!profileId) return fail(409, 'La solicitud no tiene un afiliado aprobado para reactivar el débito.');
+
+  const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method });
+  if (!plan) return fail(500, 'No se pudo resolver el plan de la solicitud.');
+  if (requiresCheckoutPayment(request.payment_method, plan.plan_kind)) {
+    return fail(400, 'Este medio de pago se abona con un pago único, no con suscripción.');
+  }
+
+  const { data: claim, error: claimError } = await supabaseAdmin.rpc('claim_subscription_enrollment', { p_profile_id: profileId });
+  if (claimError || !claim) {
+    console.error('[adhesion/preapproval] claim_subscription_enrollment failed:', claimError?.message);
+    return fail(502, MP_ERROR);
+  }
+
+  if (claim.claim === 'already_live' || claim.claim === 'stale_pending') {
+    // A debit that is already running must not get a second preapproval.
+    if (claim.existing_status !== 'pending') return fail(409, 'El afiliado ya tiene el débito automático activo.');
+    try {
+      const existing = await mpFetch(`/preapproval/${claim.existing_mp_id}`);
+      return { status: 200, body: { ok: true, initPoint: existing.init_point } };
+    } catch (err) {
+      console.error('[adhesion/preapproval] Re-fetch of pending preapproval failed:', err.message);
+      return fail(502, MP_ERROR);
+    }
+  }
+
+  const reservationId = claim.reservation_id;
+  const release = () => supabaseAdmin.rpc('release_subscription_reservation', { p_reservation_id: reservationId });
+  const terms = preapprovalTerms(plan);
+  const requestedDay = Number(request.preferred_billing_day);
+  const billingDay = Number.isInteger(requestedDay) && requestedDay >= 1 && requestedDay <= 28 ? requestedDay : 10;
+
+  let preapproval;
+  try {
+    preapproval = await mpFetch('/preapproval', {
+      method: 'POST',
+      body: JSON.stringify({
+        reason: `Medinex - ${plan.name} - Débito Automático`,
+        external_reference: `affiliate:${profileId}`,
+        payer_email: payerEmailOf(request),
+        back_url: `${publicAppUrl}/`,
+        auto_recurring: {
+          frequency: terms.frequency,
+          frequency_type: terms.frequencyType,
+          transaction_amount: terms.amount,
+          currency_id: 'ARS',
+          start_date: nextBillingDate(billingDay),
+        },
+        status: 'pending',
+      }),
+    });
+  } catch (err) {
+    console.error('[adhesion/preapproval] MP preapproval re-creation failed:', err.message);
+    await release();
+    return fail(502, MP_ERROR);
+  }
+
+  const { data: finalized, error: finalizeError } = await supabaseAdmin.rpc('finalize_subscription_enrollment', {
+    p_reservation_id: reservationId,
+    p_mp_preapproval_id: String(preapproval.id),
+    p_discounted_monthly_cost: terms.amount,
+  });
+  if (finalizeError || finalized !== 'finalized') {
+    console.error('[adhesion/preapproval] finalize failed:', finalizeError?.message || finalized);
+    try {
+      await mpFetch(`/preapproval/${preapproval.id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
+    } catch (err) {
+      console.error('[adhesion/preapproval] Failed to cancel orphaned preapproval:', err.message);
+    }
+    await release();
+    return fail(502, MP_ERROR);
+  }
+
+  return { status: 200, body: { ok: true, initPoint: preapproval.init_point } };
+}
+
+/**
  * Creates (or re-serves) the MP preapproval of an adhesion request.
  *
  * @param {{ supabaseAdmin: any, mpFetch: Function, publicAppUrl: string, nextBillingDate: (day: number) => string }} ctx
@@ -31,9 +123,11 @@ export async function createAdhesionPreapproval(ctx, { adhesionRequestId } = {})
   try {
     const { data: existing } = await supabaseAdmin
       .from('affiliate_payment_subscriptions')
-      .select('mp_preapproval_id')
+      .select('mp_preapproval_id, status')
       .eq('adhesion_request_id', adhesionRequestId)
       .maybeSingle();
+
+    if (existing?.status === 'cancelled') return await reissuePreapprovalForProfile(ctx, adhesionRequestId);
 
     if (existing?.mp_preapproval_id) {
       try {
