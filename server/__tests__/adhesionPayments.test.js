@@ -103,6 +103,62 @@ describe('createAdhesionPreapproval', () => {
     expect(db.writes.inserts).toHaveLength(0);
   });
 
+  describe('re-sending after the debit was cancelled', () => {
+    const indReq = { ...baseRequest, plan_type: 'individual', payment_method: 'monthly', approved_profile_id: 'prof-1' };
+    const cancelledSub = { mp_preapproval_id: 'old-pre', status: 'cancelled' };
+    const rpcFor = (claim, finalize = 'finalized') =>
+      vi.fn(async (name) => ({
+        data: name === 'claim_subscription_enrollment' ? claim : name === 'finalize_subscription_enrollment' ? finalize : null,
+        error: null,
+      }));
+
+    it('creates a NEW preapproval for the profile instead of re-serving the cancelled one', async () => {
+      const db = createDb({ request: indReq, subscription: cancelledSub });
+      db.rpc = rpcFor({ claim: 'reserved', reservation_id: 'res-1' });
+      const mpFetch = vi.fn().mockResolvedValue({ id: 'new-pre', init_point: 'https://mp/new-pre' });
+      const r = await createAdhesionPreapproval(ctx(db, mpFetch), { adhesionRequestId: 'adh-1' });
+      expect(r).toEqual({ status: 200, body: { ok: true, initPoint: 'https://mp/new-pre' } });
+      expect(mpFetch).toHaveBeenCalledTimes(1);
+      expect(mpFetch.mock.calls[0][0]).toBe('/preapproval');
+      const body = JSON.parse(mpFetch.mock.calls[0][1].body);
+      expect(body.external_reference).toBe('affiliate:prof-1');
+      expect(body.auto_recurring.transaction_amount).toBe(14999);
+      expect(db.rpc).toHaveBeenCalledWith('claim_subscription_enrollment', { p_profile_id: 'prof-1' });
+      expect(db.rpc).toHaveBeenCalledWith('finalize_subscription_enrollment', {
+        p_reservation_id: 'res-1', p_mp_preapproval_id: 'new-pre', p_discounted_monthly_cost: 14999,
+      });
+      expect(db.writes.inserts).toHaveLength(0);
+    });
+
+    it('re-serves a pending preapproval already reserved for the profile', async () => {
+      const db = createDb({ request: indReq, subscription: cancelledSub });
+      db.rpc = rpcFor({ claim: 'already_live', existing_status: 'pending', existing_mp_id: 'pending-pre' });
+      const mpFetch = vi.fn().mockResolvedValue({ init_point: 'https://mp/pending-pre' });
+      const r = await createAdhesionPreapproval(ctx(db, mpFetch), { adhesionRequestId: 'adh-1' });
+      expect(r).toEqual({ status: 200, body: { ok: true, initPoint: 'https://mp/pending-pre' } });
+      expect(mpFetch.mock.calls[0][0]).toBe('/preapproval/pending-pre');
+    });
+
+    it('409 when the profile already has an authorized debit', async () => {
+      const db = createDb({ request: indReq, subscription: cancelledSub });
+      db.rpc = rpcFor({ claim: 'already_live', existing_status: 'authorized', existing_mp_id: 'live-pre' });
+      const mpFetch = vi.fn();
+      const r = await createAdhesionPreapproval(ctx(db, mpFetch), { adhesionRequestId: 'adh-1' });
+      expect(r.status).toBe(409);
+      expect(r.body.ok).toBe(false);
+      expect(mpFetch).not.toHaveBeenCalled();
+    });
+
+    it('releases the reservation and returns 502 when MP creation fails', async () => {
+      const db = createDb({ request: indReq, subscription: cancelledSub });
+      db.rpc = rpcFor({ claim: 'reserved', reservation_id: 'res-1' });
+      const mpFetch = vi.fn().mockRejectedValue(new Error('boom'));
+      const r = await createAdhesionPreapproval(ctx(db, mpFetch), { adhesionRequestId: 'adh-1' });
+      expect(r.status).toBe(502);
+      expect(db.rpc).toHaveBeenCalledWith('release_subscription_reservation', { p_reservation_id: 'res-1' });
+    });
+  });
+
   it('returns 502 { ok:false, error } when MP creation fails and records nothing', async () => {
     const db = createDb({ request: baseRequest });
     const mpFetch = vi.fn().mockRejectedValue(new Error('boom'));
