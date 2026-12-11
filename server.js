@@ -38,6 +38,7 @@ import { resendActivationHandler } from './server/resendActivation.js';
 import { notifyDoctorAppointmentHandler } from './server/appointmentDoctorNotice.js';
 import { livekitTokenHandler } from './server/livekitToken.js';
 import { sendAffiliatePaymentLink } from './server/affiliatePaymentLink.js';
+import { sendAdvisorPaymentLink } from './server/advisorPaymentLink.js';
 import { sendPaymentReceiptEmail } from './server/paymentReceipt.js';
 import { applyProfileAccess } from './server/profileAccess.js';
 import { buildRequireAdmin } from './server/auth.js';
@@ -410,6 +411,35 @@ app.post('/api/affiliates/:id/send-payment-link', requireAuth, requireAdmin, asy
   );
   return res.status(status).json(body);
 });
+
+/**
+ * POST /api/advisor/affiliates/:id/send-payment-link
+ * POST /api/advisor/adhesion-requests/:id/send-payment-link
+ * requireAuth. Advisor (owner) or supervisor (of the owning advisor) sends or
+ * copies the MP subscription link of an approved affiliate or an in-progress
+ * adhesion request. Ownership is checked in server/advisorAffiliateAccess.js
+ * (service role bypasses RLS). channel: whatsapp | email | copy.
+ */
+const advisorPaymentLinkHandler = (target) => async (req, res) => {
+  if (!mercadoPagoEnabled) {
+    return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
+  }
+  if (req.body?.channel === 'whatsapp' && !waha) {
+    return res.status(503).json({ ok: false, error: 'Servicio de WhatsApp no configurado.' });
+  }
+  try {
+    const { status, body } = await sendAdvisorPaymentLink(
+      { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, nextBillingDate, waha, createMailTransporter, fromAddress: FROM_ADDRESS },
+      { callerId: req.user.id, [target]: req.params.id, channel: req.body?.channel }
+    );
+    return res.status(status).json(body);
+  } catch (err) {
+    console.error('[advisor/send-payment-link] Error:', err);
+    return res.status(500).json({ ok: false, error: 'Error interno del servidor.' });
+  }
+};
+app.post('/api/advisor/affiliates/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('profileId'));
+app.post('/api/advisor/adhesion-requests/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('adhesionRequestId'));
 
 /**
  * POST /api/payments/checkout-preference
