@@ -39,6 +39,17 @@ export interface AdvisorDayActivity {
 export type CollectionStatus = 'current' | 'pending' | 'overdue';
 export type CollectionActionType = 'call' | 'whatsapp' | 'visit' | 'note' | 'promise';
 
+/** An adhesion request still in progress (no profile yet), from `advisor_pending_adhesions`. */
+export interface PendingAdhesion {
+  requestId: string;
+  titularName: string;
+  titularPhone?: string;
+  planType?: string;
+  createdAt: string;
+  advisorId: string;
+  advisorName: string;
+}
+
 /** An affiliate an advisor brought, with the state of their account, from `advisor_collections`. */
 export interface CollectionAffiliate {
   affiliateId: string;
