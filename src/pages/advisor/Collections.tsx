@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { CollectionAction, CollectionActionType, CollectionAffiliate, CollectionStatus } from '../../types';
 import { collectionRepository } from '../../repositories/CollectionRepository';
 import { Button } from '../../components/ui/Button';
+import { PaymentLinkActions } from '../../components/advisor/PaymentLinkActions';
 import { formatCurrency } from '../../utils/performance';
 import {
   COLLECTION_ACTION_LABELS,
@@ -47,6 +48,8 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('debt');
   const [search, setSearch] = useState('');
 
+  // The row whose subscription-link controls are open.
+  const [linkId, setLinkId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
@@ -274,6 +277,14 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
                   </button>
                   <button
                     type="button"
+                    aria-expanded={linkId === a.affiliateId}
+                    onClick={() => setLinkId(linkId === a.affiliateId ? null : a.affiliateId)}
+                    className="px-2.5 py-1 rounded-lg border border-teal-600 text-teal-700 text-xs font-semibold hover:bg-teal-50"
+                  >
+                    Enviar link
+                  </button>
+                  <button
+                    type="button"
                     aria-expanded={open}
                     onClick={() => toggleDetail(a.affiliateId)}
                     className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-100"
@@ -281,6 +292,12 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
                     Detalle {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </button>
                 </div>
+
+                {linkId === a.affiliateId && (
+                  <div data-testid={`link-${a.affiliateId}`} className="rounded-lg bg-gray-50 p-3">
+                    <PaymentLinkActions target={{ profileId: a.affiliateId }} />
+                  </div>
+                )}
 
                 {editingId === a.affiliateId && (
                   <form onSubmit={(e) => handleSave(e, a)} className="rounded-lg bg-gray-50 p-3 space-y-3">

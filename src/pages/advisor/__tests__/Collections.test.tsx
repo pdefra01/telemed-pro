@@ -2,7 +2,12 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Collections } from '../Collections';
 import { collectionRepository } from '../../../repositories/CollectionRepository';
+import { adhesionRepository } from '../../../repositories/AdhesionRepository';
 import { CollectionAction, CollectionAffiliate } from '../../../types';
+
+vi.mock('../../../repositories/AdhesionRepository', () => ({
+  adhesionRepository: { sendAdvisorPaymentLink: vi.fn() },
+}));
 
 vi.mock('../../../repositories/CollectionRepository', () => ({
   collectionRepository: {
@@ -368,5 +373,19 @@ describe('Collections (team view for supervisors and admins)', () => {
 
     expect(screen.queryByTestId('collection-aff-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('collection-aff-4')).toBeInTheDocument();
+  });
+
+  it('sends the subscription link of the affiliate of the row from the "Enviar link" panel', async () => {
+    vi.mocked(adhesionRepository.sendAdvisorPaymentLink).mockResolvedValue({});
+    render(<Collections />);
+
+    const laura = await screen.findByTestId('collection-aff-1');
+    expect(screen.queryByTestId('link-aff-1')).not.toBeInTheDocument();
+    fireEvent.click(within(laura).getByRole('button', { name: /enviar link/i }));
+    fireEvent.click(within(screen.getByTestId('link-aff-1')).getByRole('button', { name: /whatsapp/i }));
+
+    expect(await screen.findByText('Enlace enviado por WhatsApp.')).toBeInTheDocument();
+    expect(adhesionRepository.sendAdvisorPaymentLink).toHaveBeenCalledWith({ profileId: 'aff-1' }, 'whatsapp');
+    expect(screen.queryByTestId('link-aff-2')).not.toBeInTheDocument();
   });
 });

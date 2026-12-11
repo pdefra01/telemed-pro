@@ -461,6 +461,35 @@ export class AdhesionRepository {
   }
 
   /**
+   * Advisor / supervisor: sends (whatsapp | email) or returns (copy) the
+   * subscription link of an affiliate they own, either an approved affiliate or
+   * an adhesion request still in progress. The server checks ownership.
+   * Lanza con el mensaje del servidor si falla.
+   */
+  async sendAdvisorPaymentLink(
+    target: { profileId: string } | { adhesionRequestId: string },
+    channel: 'whatsapp' | 'email' | 'copy'
+  ): Promise<{ paymentUrl?: string }> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const path = 'profileId' in target
+      ? `/api/advisor/affiliates/${encodeURIComponent(target.profileId)}/send-payment-link`
+      : `/api/advisor/adhesion-requests/${encodeURIComponent(target.adhesionRequestId)}/send-payment-link`;
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session?.access_token || ''}`,
+      },
+      body: JSON.stringify({ channel }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'No pudimos enviar el enlace de pago.');
+    }
+    return { paymentUrl: result.paymentUrl };
+  }
+
+  /**
    * Rechaza una solicitud de adhesión cambiándole el estado
    */
   async rejectApplication(id: string): Promise<void> {
