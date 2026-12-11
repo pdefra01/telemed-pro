@@ -1,0 +1,24 @@
+# advisor-subscription-link
+Status: IN PROGRESS (delivery 1). Branch: feat/advisor-subscription-link.
+Goal: advisors and supervisors can generate/send the Mercado Pago subscription link of their affiliates (approved profiles and in-progress adhesion requests); later, optionally, load the card on the affiliate's behalf.
+
+## Specs
+- S1 "un asesor pueda generar el link para la suscripcion del afiliado, dado que a veces le cuesta a este hacerlo y el asesor le podria enviar el link": an advisor can send (WhatsApp/email) or copy the subscription link of an affiliate.
+- S2 "supervisores tambien": a supervisor can do the same for the affiliates of advisors it supervises (`profiles.supervisor_id`, one level).
+- S3 "cubre ambos casos": covers approved affiliates (profiles) and adhesion requests still in progress without a profile.
+- S4 (derived): ownership is explicit server-side (service role bypasses RLS). Affiliate -> advisor via `advisor_for_affiliate(profile)`; request -> advisor whose `promoter_code = adhesion_requests.promoter_id`. A non-owner advisor or non-supervising supervisor gets 403; an affiliate with an active debit gets 409.
+- S5 (derived): every dispatch leaves an audit row (actor, target, channel, time).
+- S6 "el mismo llenarle los datos necesarios (numero de tarjeta y codigo de autorizacion y demas)" + "codigo de autorizacion es el CVV": DELIVERY 2, gated by a sandbox spike. Card number and CVV are tokenized in the advisor's browser (MP.js); the server only receives `card_token_id`; never stored or logged. Needs consent evidence. Not started.
+
+## Tasks
+- T1 (S4) Pure ownership guard `server/advisorAffiliateAccess.js` + vitest. Route: inline, test-first. Risk: item 2. Commit: pending.
+- T2 (S1,S3,S4) Advisor/supervisor service functions + routes `POST /api/advisor/affiliates/:profileId/send-payment-link` and `POST /api/advisor/adhesion-requests/:id/send-payment-link` (channel whatsapp|email|copy). Route: inline, test-first. Risk: item 2. Commit: pending.
+- T3 (S5) Migration `payment_link_dispatches` (admin read RLS) + pgTAP, written by T2. Risk: none for existing data (new table). Commit: pending.
+- T4 (S1,S2,S3) UI: "Enviar link" in advisor/supervisor Collections (affiliates) and the adhesion-request list; repository methods + vitest. Route: inline. Commit: pending.
+- T5 (S6) Sandbox spike: does MP accept `card_token_id` for a preapproval created by a third party? Needs the user's MP sandbox; ask before. Commit: pending.
+- T6 (S6) Card entry (only if T5 passes): MERCADOPAGO_PUBLIC_KEY, MP.js Secure Fields, token endpoint, consent record. Risk: items 1,2. Own PR + native review. Commit: pending.
+
+## Log
+- L1 (original request): "necesito que exploremos como implementar esto: un asesor pueda generar el link para la suscripcion del afiliado, dado que a veces le cuesta a este hacerlo y el asesor le podria enviar el link o incluso el mismo llenarle los datos necesarios (numero de tarjeta y codigo de autorizacion y demas)"
+- L2: "codigo de autorizacion es el CVV, supervisores tambien, cubre ambos casos (punto 4),"
+- L3: "dale como propones arrancá"
