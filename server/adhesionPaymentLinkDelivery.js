@@ -60,19 +60,16 @@ function titularFullName(request) {
 }
 
 /**
- * Sends the Mercado Pago payment link of an adhesion request through the
- * requested channel. Public, no auth — mirrors /api/adhesion/preapproval
- * (the adhesion form itself is public).
+ * Resolves (creating when needed) the Mercado Pago payment URL of an adhesion
+ * request. Shared by the delivery below and by the advisor "copy link" action,
+ * so it never leaves this module's idempotent preapproval/preference choice.
  *
- * @param {{ supabaseAdmin: any, mpFetch: Function, publicAppUrl: string, nextBillingDate: (day: number) => string, waha: any, createMailTransporter: Function, fromAddress: string }} ctx
- * @param {{ adhesionRequestId?: string, channel?: 'whatsapp' | 'email' }} params
+ * @returns {Promise<{ status: number, body: any, request?: any, paymentUrl?: string }>}
+ *   On success `status` is 200 and `request`/`paymentUrl` are set; otherwise
+ *   `{ status, body }` is the failure to return to the client.
  */
-export async function sendAdhesionPaymentLink(ctx, { adhesionRequestId, channel } = {}) {
-  const { supabaseAdmin, mpFetch, publicAppUrl, nextBillingDate, waha, createMailTransporter, fromAddress } = ctx;
-
-  if (!CHANNELS.includes(channel)) {
-    return fail(400, 'El campo channel debe ser "whatsapp" o "email".');
-  }
+export async function createAdhesionPaymentUrl(ctx, { adhesionRequestId } = {}) {
+  const { supabaseAdmin, mpFetch, publicAppUrl, nextBillingDate } = ctx;
 
   const { data: request, error: fetchError } = await supabaseAdmin
     .from('adhesion_requests')
@@ -99,7 +96,29 @@ export async function sendAdhesionPaymentLink(ctx, { adhesionRequestId, channel 
     return mpResult;
   }
 
-  const paymentUrl = mpResult.body.initPoint;
+  return { status: 200, body: { ok: true }, request, paymentUrl: mpResult.body.initPoint };
+}
+
+/**
+ * Sends the Mercado Pago payment link of an adhesion request through the
+ * requested channel. Public, no auth — mirrors /api/adhesion/preapproval
+ * (the adhesion form itself is public).
+ *
+ * @param {{ supabaseAdmin: any, mpFetch: Function, publicAppUrl: string, nextBillingDate: (day: number) => string, waha: any, createMailTransporter: Function, fromAddress: string }} ctx
+ * @param {{ adhesionRequestId?: string, channel?: 'whatsapp' | 'email' }} params
+ */
+export async function sendAdhesionPaymentLink(ctx, { adhesionRequestId, channel } = {}) {
+  const { supabaseAdmin, waha, createMailTransporter, fromAddress } = ctx;
+
+  if (!CHANNELS.includes(channel)) {
+    return fail(400, 'El campo channel debe ser "whatsapp" o "email".');
+  }
+
+  const created = await createAdhesionPaymentUrl(ctx, { adhesionRequestId });
+  if (created.status !== 200) {
+    return created;
+  }
+  const { request, paymentUrl } = created;
 
   if (channel === 'whatsapp') {
     return toClientResult(await sendPaymentLinkViaWhatsApp({ supabaseAdmin, waha }, { adhesionRequestId, paymentUrl }));
