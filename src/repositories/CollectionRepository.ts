@@ -1,5 +1,5 @@
 import { supabase } from '../services/supabase';
-import { CollectionAction, CollectionActionInput, CollectionAffiliate } from '../types';
+import { CollectionAction, CollectionActionInput, CollectionAffiliate, PendingAdhesion } from '../types';
 
 // The database stores the author's name with each action, so a reader who
 // cannot see the author's profile still sees who logged it.
@@ -24,6 +24,16 @@ const toAffiliate = (row: any): CollectionAffiliate => ({
   debitFailures: Number(row.debit_failures ?? 0),
 });
 
+const toPendingAdhesion = (row: any): PendingAdhesion => ({
+  requestId: row.request_id,
+  titularName: row.titular_name,
+  titularPhone: row.titular_phone ?? undefined,
+  planType: row.plan_type ?? undefined,
+  createdAt: row.created_at,
+  advisorId: row.advisor_id,
+  advisorName: row.advisor_name,
+});
+
 const toAction = (row: any): CollectionAction => ({
   id: row.id,
   affiliateId: row.affiliate_id,
@@ -45,6 +55,12 @@ export class CollectionRepository {
     const { data, error } = await supabase.rpc('advisor_collections');
     if (error) throw error;
     return (data || []).map(toAffiliate);
+  }
+
+  async listPendingAdhesions(): Promise<PendingAdhesion[]> {
+    const { data, error } = await supabase.rpc('advisor_pending_adhesions');
+    if (error) throw error;
+    return (data || []).map(toPendingAdhesion);
   }
 
   async listActions(affiliateId: string): Promise<CollectionAction[]> {

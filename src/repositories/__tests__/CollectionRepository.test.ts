@@ -123,6 +123,33 @@ describe('CollectionRepository', () => {
     });
   });
 
+  describe('listPendingAdhesions', () => {
+    it('calls the pending adhesions function and maps the rows', async () => {
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: [
+          { request_id: 'req-1', titular_name: 'Julia Vega', titular_phone: '3874000111', plan_type: 'individual', created_at: '2026-11-20T12:00:00Z', advisor_id: 'adv-1', advisor_name: 'Pedro' },
+          { request_id: 'req-2', titular_name: 'Ana', titular_phone: null, plan_type: null, created_at: '2026-11-21T12:00:00Z', advisor_id: 'adv-1', advisor_name: 'Pedro' },
+        ],
+        error: null,
+      } as any);
+
+      const result = await repository.listPendingAdhesions();
+
+      expect(supabase.rpc).toHaveBeenCalledWith('advisor_pending_adhesions');
+      expect(result).toEqual([
+        { requestId: 'req-1', titularName: 'Julia Vega', titularPhone: '3874000111', planType: 'individual', createdAt: '2026-11-20T12:00:00Z', advisorId: 'adv-1', advisorName: 'Pedro' },
+        { requestId: 'req-2', titularName: 'Ana', titularPhone: undefined, planType: undefined, createdAt: '2026-11-21T12:00:00Z', advisorId: 'adv-1', advisorName: 'Pedro' },
+      ]);
+    });
+
+    it('throws the database error and returns [] for no data', async () => {
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: null } as any);
+      expect(await repository.listPendingAdhesions()).toEqual([]);
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: new Error('denied') } as any);
+      await expect(repository.listPendingAdhesions()).rejects.toThrow('denied');
+    });
+  });
+
   describe('listActions', () => {
     it('reads the history of an affiliate newest first', async () => {
       const q = chain({ data: [actionRow] });

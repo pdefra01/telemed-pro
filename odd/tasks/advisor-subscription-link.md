@@ -14,7 +14,7 @@ Goal: advisors and supervisors can generate/send the Mercado Pago subscription l
 - T1 (S4) Pure ownership guard `server/advisorAffiliateAccess.js` + vitest. Route: inline, test-first. Risk: item 2. Commit: 117b6a2.
 - T2 (S1,S3,S4) Advisor/supervisor service functions + routes `POST /api/advisor/affiliates/:profileId/send-payment-link` and `POST /api/advisor/adhesion-requests/:id/send-payment-link` (channel whatsapp|email|copy). Route: inline, test-first. Risk: item 2. Commit: 1f2a8d4 (pgTAP not run locally).
 - T3 (S5) Migration `payment_link_dispatches` (admin read RLS) + pgTAP, written by T2. Risk: none for existing data (new table). Commit: 1f2a8d4 (pgTAP not run locally).
-- T4 (S1,S2,S3) UI: "Enviar link" in advisor/supervisor Collections (affiliates) and the adhesion-request list; repository methods + vitest. Route: inline. Commit: pending.
+- T4 (S1,S2,S3) UI: "Enviar link" in advisor/supervisor Collections (affiliates) and the adhesion-request list; repository methods + vitest. Route: inline. Commit: 76d52ab (T4a Collections; T4b RPC 167da4f, UI 7df16b4).
 - T5 (S6) Sandbox spike: does MP accept `card_token_id` for a preapproval created by a third party? Needs the user's MP sandbox; ask before. Commit: pending.
 - T6 (S6) Card entry (only if T5 passes): MERCADOPAGO_PUBLIC_KEY, MP.js Secure Fields, token endpoint, consent record. Risk: items 1,2. Own PR + native review. Commit: pending.
 
@@ -23,3 +23,6 @@ Goal: advisors and supervisors can generate/send the Mercado Pago subscription l
 - L2: "codigo de autorizacion es el CVV, supervisores tambien, cubre ambos casos (punto 4),"
 - L3: "dale como propones arrancá"
 - L4: native review of T1-T3 (lineage review-2eb16c4b42b60e20) approved with 6 non-blocking findings; R1-002/R3-001/R3-002 fixed in fb1df81. Open follow-ups: R1-001 (or() string interpolation, UUID-validate ids), R3-003 (duplicate promoter_code), R3-004 (profile->request vs advisor_for_affiliate divergence). Slice boundary: T1-T3 (~523 lines) is slice 1; T4 UI is slice 2.
+- L5: T4 split. T4a (Collections, approved affiliates) done in 76d52ab via reusable PaymentLinkActions. T4b (in-progress adhesion requests) needs a list source: Prospects exposes no adhesion_request_id, so a new RPC for advisor/supervisor is required. Slice 2 = T4.
+- L6: T3 pgTAP run on local Supabase after db reset: payment_link_dispatches + advisor_pending_adhesions, 17 tests PASS. T4b done: RPC 167da4f, UI 7df16b4 (worker task, parent re-verified 156 tests). Known gap: pending list not refreshed after a send.
+- L7: native review of T4b (lineage review-5b23ab23bf728f51) approved, 3 non-blocking findings: R1-001/R3-002 duplicate promoter_code could list one request under two advisors (same root as R3-003; fix with a UNIQUE constraint on profiles.promoter_code if absent, check prod data first) and the 200-row cap has no truncation signal; R3-001 pending list not refreshed after a send and a load failure is silent (no retry).

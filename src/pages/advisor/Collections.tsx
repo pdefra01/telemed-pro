@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { CollectionAction, CollectionActionType, CollectionAffiliate, CollectionStatus } from '../../types';
+import { CollectionAction, CollectionActionType, CollectionAffiliate, CollectionStatus, PendingAdhesion } from '../../types';
 import { collectionRepository } from '../../repositories/CollectionRepository';
 import { Button } from '../../components/ui/Button';
+import { PaymentLinkActions } from '../../components/advisor/PaymentLinkActions';
 import { formatCurrency } from '../../utils/performance';
 import {
   COLLECTION_ACTION_LABELS,
@@ -42,11 +43,16 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
   const [affiliates, setAffiliates] = useState<CollectionAffiliate[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // In-progress adhesion requests: secondary, so a failure here never breaks the affiliates list.
+  const [pendingAdhesions, setPendingAdhesions] = useState<PendingAdhesion[]>([]);
+  const [pendingLinkId, setPendingLinkId] = useState<string | null>(null);
 
   const [advisorFilter, setAdvisorFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('debt');
   const [search, setSearch] = useState('');
 
+  // The row whose subscription-link controls are open.
+  const [linkId, setLinkId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
@@ -67,6 +73,10 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
       .then((rows) => { if (!cancelled) setAffiliates(rows); })
       .catch(() => { if (!cancelled) setLoadError('No se pudieron cargar las cobranzas.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    collectionRepository
+      .listPendingAdhesions()
+      .then((rows) => { if (!cancelled) setPendingAdhesions(rows); })
+      .catch(() => { /* the section simply stays hidden */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -239,6 +249,37 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
         </select>
       </div>
 
+      {pendingAdhesions.length > 0 && (
+        <section aria-labelledby="pending-adhesions-title" className="space-y-2">
+          <h2 id="pending-adhesions-title" className="text-lg font-bold text-[#003366]">Solicitudes en curso</h2>
+          <ul className="bg-white rounded-xl border border-gray-100 divide-y divide-gray-100">
+            {pendingAdhesions.map((p) => (
+              <li key={p.requestId} data-testid={`pending-${p.requestId}`} className="px-3 py-2.5 space-y-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-semibold text-slate-900">{p.titularName}</span>
+                  {p.titularPhone && <span className="text-sm text-gray-500">{p.titularPhone}</span>}
+                  {p.planType && <span className="text-sm text-gray-500">{p.planType}</span>}
+                  {team && <span className="text-sm text-gray-500">{p.advisorName}</span>}
+                  <button
+                    type="button"
+                    aria-expanded={pendingLinkId === p.requestId}
+                    onClick={() => setPendingLinkId(pendingLinkId === p.requestId ? null : p.requestId)}
+                    className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600 text-teal-700 text-xs font-semibold hover:bg-teal-50"
+                  >
+                    Enviar link
+                  </button>
+                </div>
+                {pendingLinkId === p.requestId && (
+                  <div data-testid={`pending-link-${p.requestId}`} className="rounded-lg bg-gray-50 p-3">
+                    <PaymentLinkActions target={{ adhesionRequestId: p.requestId }} />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {loading ? (
         <p className="text-gray-500">Cargando cobranzas…</p>
       ) : loadError ? (
@@ -274,6 +315,14 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
                   </button>
                   <button
                     type="button"
+                    aria-expanded={linkId === a.affiliateId}
+                    onClick={() => setLinkId(linkId === a.affiliateId ? null : a.affiliateId)}
+                    className="px-2.5 py-1 rounded-lg border border-teal-600 text-teal-700 text-xs font-semibold hover:bg-teal-50"
+                  >
+                    Enviar link
+                  </button>
+                  <button
+                    type="button"
                     aria-expanded={open}
                     onClick={() => toggleDetail(a.affiliateId)}
                     className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-100"
@@ -281,6 +330,12 @@ export const Collections: React.FC<CollectionsProps> = ({ title = 'Cobranzas', t
                     Detalle {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </button>
                 </div>
+
+                {linkId === a.affiliateId && (
+                  <div data-testid={`link-${a.affiliateId}`} className="rounded-lg bg-gray-50 p-3">
+                    <PaymentLinkActions target={{ profileId: a.affiliateId }} />
+                  </div>
+                )}
 
                 {editingId === a.affiliateId && (
                   <form onSubmit={(e) => handleSave(e, a)} className="rounded-lg bg-gray-50 p-3 space-y-3">

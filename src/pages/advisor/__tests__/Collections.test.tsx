@@ -2,12 +2,18 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Collections } from '../Collections';
 import { collectionRepository } from '../../../repositories/CollectionRepository';
-import { CollectionAction, CollectionAffiliate } from '../../../types';
+import { adhesionRepository } from '../../../repositories/AdhesionRepository';
+import { CollectionAction, CollectionAffiliate, PendingAdhesion } from '../../../types';
+
+vi.mock('../../../repositories/AdhesionRepository', () => ({
+  adhesionRepository: { sendAdvisorPaymentLink: vi.fn() },
+}));
 
 vi.mock('../../../repositories/CollectionRepository', () => ({
   collectionRepository: {
     listAffiliates: vi.fn(),
     listActions: vi.fn(),
+    listPendingAdhesions: vi.fn(),
     createAction: vi.fn(),
   },
 }));
@@ -53,6 +59,7 @@ describe('Collections (advisor)', () => {
     vi.clearAllMocks();
     vi.mocked(collectionRepository.listAffiliates).mockResolvedValue(affiliates);
     vi.mocked(collectionRepository.listActions).mockResolvedValue([action()]);
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue([]);
   });
 
   it('lists the affiliates with debt by default, with status, phone and balance; plan and coverage end on demand', async () => {
@@ -301,6 +308,7 @@ describe('Collections (team view for supervisors and admins)', () => {
     vi.clearAllMocks();
     vi.mocked(collectionRepository.listAffiliates).mockResolvedValue(team);
     vi.mocked(collectionRepository.listActions).mockResolvedValue([action()]);
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue([]);
   });
 
   it('shows the advisor that owns each affiliate', async () => {
@@ -368,5 +376,77 @@ describe('Collections (team view for supervisors and admins)', () => {
 
     expect(screen.queryByTestId('collection-aff-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('collection-aff-4')).toBeInTheDocument();
+  });
+
+  it('sends the subscription link of the affiliate of the row from the "Enviar link" panel', async () => {
+    vi.mocked(adhesionRepository.sendAdvisorPaymentLink).mockResolvedValue({});
+    render(<Collections />);
+
+    const laura = await screen.findByTestId('collection-aff-1');
+    expect(screen.queryByTestId('link-aff-1')).not.toBeInTheDocument();
+    fireEvent.click(within(laura).getByRole('button', { name: /enviar link/i }));
+    fireEvent.click(within(screen.getByTestId('link-aff-1')).getByRole('button', { name: /whatsapp/i }));
+
+    expect(await screen.findByText('Enlace enviado por WhatsApp.')).toBeInTheDocument();
+    expect(adhesionRepository.sendAdvisorPaymentLink).toHaveBeenCalledWith({ profileId: 'aff-1' }, 'whatsapp');
+    expect(screen.queryByTestId('link-aff-2')).not.toBeInTheDocument();
+  });
+});
+
+describe('Collections (pending adhesion requests)', () => {
+  const pending: PendingAdhesion[] = [
+    { requestId: 'req-1', titularName: 'Julia Vega', titularPhone: '3874000111', planType: 'Plan Individual', createdAt: '2026-11-20T12:00:00Z', advisorId: 'adv-1', advisorName: 'Pedro Gómez' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(collectionRepository.listAffiliates).mockResolvedValue(affiliates);
+    vi.mocked(collectionRepository.listActions).mockResolvedValue([]);
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue([]);
+  });
+
+  it('hides the section when there are no pending requests', async () => {
+    render(<Collections />);
+    await screen.findByTestId('collection-aff-1');
+    expect(screen.queryByText('Solicitudes en curso')).not.toBeInTheDocument();
+  });
+
+  it('lists the pending requests with name, phone and plan, without the advisor for an advisor', async () => {
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue(pending);
+    render(<Collections />);
+
+    expect(await screen.findByText('Solicitudes en curso')).toBeInTheDocument();
+    const row = screen.getByTestId('pending-req-1');
+    expect(row).toHaveTextContent('Julia Vega');
+    expect(row).toHaveTextContent('3874000111');
+    expect(row).toHaveTextContent('Plan Individual');
+    expect(row).not.toHaveTextContent('Pedro Gómez');
+  });
+
+  it('shows the advisor name only in the team view', async () => {
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue(pending);
+    render(<Collections team />);
+    expect(await screen.findByTestId('pending-req-1')).toHaveTextContent('Pedro Gómez');
+  });
+
+  it('sends the link of the request from the "Enviar link" panel', async () => {
+    vi.mocked(adhesionRepository.sendAdvisorPaymentLink).mockResolvedValue({});
+    vi.mocked(collectionRepository.listPendingAdhesions).mockResolvedValue(pending);
+    render(<Collections />);
+
+    const row = await screen.findByTestId('pending-req-1');
+    expect(screen.queryByTestId('pending-link-req-1')).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: /enviar link/i }));
+    fireEvent.click(within(screen.getByTestId('pending-link-req-1')).getByRole('button', { name: /whatsapp/i }));
+
+    expect(await screen.findByText('Enlace enviado por WhatsApp.')).toBeInTheDocument();
+    expect(adhesionRepository.sendAdvisorPaymentLink).toHaveBeenCalledWith({ adhesionRequestId: 'req-1' }, 'whatsapp');
+  });
+
+  it('still renders the affiliates when the pending requests fail to load', async () => {
+    vi.mocked(collectionRepository.listPendingAdhesions).mockRejectedValue(new Error('boom'));
+    render(<Collections />);
+    expect(await screen.findByTestId('collection-aff-1')).toBeInTheDocument();
+    expect(screen.queryByText('Solicitudes en curso')).not.toBeInTheDocument();
   });
 });
