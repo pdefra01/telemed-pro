@@ -11,9 +11,9 @@ Goal: advisors and supervisors can generate/send the Mercado Pago subscription l
 - S6 "el mismo llenarle los datos necesarios (numero de tarjeta y codigo de autorizacion y demas)" + "codigo de autorizacion es el CVV": DELIVERY 2, gated by a sandbox spike. Card number and CVV are tokenized in the advisor's browser (MP.js); the server only receives `card_token_id`; never stored or logged. Needs consent evidence. Not started.
 
 ## Tasks
-- T1 (S4) Pure ownership guard `server/advisorAffiliateAccess.js` + vitest. Route: inline, test-first. Risk: item 2. Commit: pending.
-- T2 (S1,S3,S4) Advisor/supervisor service functions + routes `POST /api/advisor/affiliates/:profileId/send-payment-link` and `POST /api/advisor/adhesion-requests/:id/send-payment-link` (channel whatsapp|email|copy). Route: inline, test-first. Risk: item 2. Commit: pending.
-- T3 (S5) Migration `payment_link_dispatches` (admin read RLS) + pgTAP, written by T2. Risk: none for existing data (new table). Commit: pending.
+- T1 (S4) Pure ownership guard `server/advisorAffiliateAccess.js` + vitest. Route: inline, test-first. Risk: item 2. Commit: 117b6a2.
+- T2 (S1,S3,S4) Advisor/supervisor service functions + routes `POST /api/advisor/affiliates/:profileId/send-payment-link` and `POST /api/advisor/adhesion-requests/:id/send-payment-link` (channel whatsapp|email|copy). Route: inline, test-first. Risk: item 2. Commit: 1f2a8d4 (pgTAP not run locally).
+- T3 (S5) Migration `payment_link_dispatches` (admin read RLS) + pgTAP, written by T2. Risk: none for existing data (new table). Commit: 1f2a8d4 (pgTAP not run locally).
 - T4 (S1,S2,S3) UI: "Enviar link" in advisor/supervisor Collections (affiliates) and the adhesion-request list; repository methods + vitest. Route: inline. Commit: pending.
 - T5 (S6) Sandbox spike: does MP accept `card_token_id` for a preapproval created by a third party? Needs the user's MP sandbox; ask before. Commit: pending.
 - T6 (S6) Card entry (only if T5 passes): MERCADOPAGO_PUBLIC_KEY, MP.js Secure Fields, token endpoint, consent record. Risk: items 1,2. Own PR + native review. Commit: pending.
@@ -22,3 +22,4 @@ Goal: advisors and supervisors can generate/send the Mercado Pago subscription l
 - L1 (original request): "necesito que exploremos como implementar esto: un asesor pueda generar el link para la suscripcion del afiliado, dado que a veces le cuesta a este hacerlo y el asesor le podria enviar el link o incluso el mismo llenarle los datos necesarios (numero de tarjeta y codigo de autorizacion y demas)"
 - L2: "codigo de autorizacion es el CVV, supervisores tambien, cubre ambos casos (punto 4),"
 - L3: "dale como propones arrancá"
+- L4: native review of T1-T3 (lineage review-2eb16c4b42b60e20) approved with 6 non-blocking findings; R1-002/R3-001/R3-002 fixed in fb1df81. Open follow-ups: R1-001 (or() string interpolation, UUID-validate ids), R3-003 (duplicate promoter_code), R3-004 (profile->request vs advisor_for_affiliate divergence). Slice boundary: T1-T3 (~523 lines) is slice 1; T4 UI is slice 2.
