@@ -97,14 +97,37 @@ export async function runDebitAdvisorAlerts({
         logger.error(`${LOG} in-app notice failed for advisor ${row.advisor_id}:`, notifyError.message);
       }
 
-      const phone = waha ? normalizeArgentinePhone(row.advisor_phone) : null;
-      if (phone) {
-        try {
-          await waha.sendText({ phone, text: `${title}\n${message}` });
-        } catch (err) {
-          summary.errors++;
-          logger.error(`${LOG} WhatsApp notice failed for advisor ${row.advisor_id}:`, err?.message || String(err));
+      const whatsapp = { status: 'no_gateway', error: null };
+      if (waha) {
+        const phone = normalizeArgentinePhone(row.advisor_phone);
+        if (!phone) whatsapp.status = 'no_phone';
+        else {
+          try {
+            await waha.sendText({ phone, text: `${title}
+${message}` });
+            whatsapp.status = 'sent';
+          } catch (err) {
+            summary.errors++;
+            whatsapp.status = 'failed';
+            whatsapp.error = err?.message || String(err);
+            logger.error(`${LOG} WhatsApp notice failed for advisor ${row.advisor_id}:`, whatsapp.error);
+          }
         }
+      }
+
+      // The claim row is the only trace of the send: a failed update is logged, never retried.
+      const { error: outcomeError } = await supabaseAdmin
+        .from('debit_advisor_alerts')
+        .update({
+          whatsapp_status: whatsapp.status,
+          whatsapp_error: whatsapp.error,
+          whatsapp_attempted_at: new Date().toISOString(),
+        })
+        .eq('subscription_id', row.subscription_id)
+        .eq('kind', row.kind)
+        .eq('event_at', row.event_at);
+      if (outcomeError) {
+        logger.error(`${LOG} WhatsApp outcome not recorded for subscription ${row.subscription_id}:`, outcomeError.message);
       }
       summary.sent++;
     }
