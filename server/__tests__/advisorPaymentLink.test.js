@@ -12,7 +12,7 @@ import { sendAdvisorPaymentLink } from '../advisorPaymentLink.js';
 
 const inserts = [];
 
-function createDb({ request = { id: 'adh-1' }, authorized = null, insertError = null } = {}) {
+function createDb({ request = { id: 'adh-1' }, authorized = null, insertError = null, requestError = null, subscriptionError = null } = {}) {
   return {
     from(table) {
       const chain = {
@@ -22,7 +22,9 @@ function createDb({ request = { id: 'adh-1' }, authorized = null, insertError = 
         in: () => chain,
         order: () => chain,
         limit: () => chain,
-        maybeSingle: async () => ({ data: table === 'adhesion_requests' ? request : authorized, error: null }),
+        maybeSingle: async () => (table === 'adhesion_requests'
+          ? { data: request, error: requestError }
+          : { data: authorized, error: subscriptionError }),
         insert: async (row) => { inserts.push({ table, row }); return { error: insertError }; },
       };
       return chain;
@@ -109,5 +111,28 @@ describe('sendAdvisorPaymentLink', () => {
   it('does not fail the send when the audit insert fails', async () => {
     const r = await sendAdvisorPaymentLink(ctx({ insertError: { message: 'db down' } }), { callerId: 'adv-1', profileId: 'p1', channel: 'whatsapp' });
     expect(r.status).toBe(200);
+  });
+
+  it('fails closed with 500 when the active-debit check errors, sending and auditing nothing', async () => {
+    const r = await sendAdvisorPaymentLink(ctx({ subscriptionError: { message: 'db down' } }), { callerId: 'adv-1', profileId: 'p1', channel: 'whatsapp' });
+    expect(r.status).toBe(500);
+    expect(r.body.ok).toBe(false);
+    expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+    expect(inserts).toEqual([]);
+  });
+
+  it('returns 500, not a misleading 404, when the adhesion request lookup errors', async () => {
+    const r = await sendAdvisorPaymentLink(ctx({ request: null, requestError: { message: 'db down' } }), { callerId: 'adv-1', profileId: 'p1', channel: 'email' });
+    expect(r.status).toBe(500);
+    expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+  });
+
+  it('audits a throwing delivery as not delivered and returns 500', async () => {
+    sendAdhesionPaymentLink.mockRejectedValue(new Error('boom'));
+    const r = await sendAdvisorPaymentLink(ctx(), { callerId: 'adv-1', profileId: 'p1', channel: 'whatsapp' });
+    expect(r.status).toBe(500);
+    expect(r.body.ok).toBe(false);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].row).toMatchObject({ actor_id: 'adv-1', channel: 'whatsapp', delivered: false });
   });
 });

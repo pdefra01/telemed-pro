@@ -11,6 +11,7 @@ import { authorizeAdvisorAccess } from './advisorAffiliateAccess.js';
 
 const CHANNELS = ['whatsapp', 'email', 'copy'];
 const fail = (status, error) => ({ status, body: { ok: false, error } });
+const INTERNAL_ERROR = 'Error interno del servidor.';
 
 async function recordDispatch(supabaseAdmin, row) {
   try {
@@ -35,13 +36,17 @@ export async function sendAdvisorPaymentLink(ctx, { callerId, profileId, adhesio
 
   let requestId = adhesionRequestId;
   if (profileId) {
-    const { data: request } = await ctx.supabaseAdmin
+    const { data: request, error: requestError } = await ctx.supabaseAdmin
       .from('adhesion_requests')
       .select('id')
       .eq('approved_profile_id', profileId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (requestError) {
+      console.error('[advisor/payment-link] Adhesion request lookup failed:', requestError.message);
+      return fail(500, INTERNAL_ERROR);
+    }
     if (!request) return fail(404, 'Este afiliado no tiene una solicitud de adhesión asociada.');
     requestId = request.id;
   }
@@ -51,23 +56,33 @@ export async function sendAdvisorPaymentLink(ctx, { callerId, profileId, adhesio
   const subscriptionKey = profileId
     ? `profile_id.eq.${profileId},adhesion_request_id.eq.${requestId}`
     : `adhesion_request_id.eq.${requestId}`;
-  const { data: authorized } = await ctx.supabaseAdmin
+  const { data: authorized, error: subscriptionError } = await ctx.supabaseAdmin
     .from('affiliate_payment_subscriptions')
     .select('status')
     .or(subscriptionKey)
     .in('status', ['authorized', 'payment_failed'])
     .limit(1)
     .maybeSingle();
+  // Fail closed: a failed check must never let a link go out to an active debit.
+  if (subscriptionError) {
+    console.error('[advisor/payment-link] Subscription check failed:', subscriptionError.message);
+    return fail(500, INTERNAL_ERROR);
+  }
   if (authorized) return fail(409, 'El afiliado ya tiene el débito automático activo.');
 
   let result;
-  if (channel === 'copy') {
-    const created = await createAdhesionPaymentUrl(ctx, { adhesionRequestId: requestId });
-    result = created.status === 200
-      ? { status: 200, body: { ok: true, paymentUrl: created.paymentUrl } }
-      : { status: created.status, body: created.body };
-  } else {
-    result = await sendAdhesionPaymentLink(ctx, { adhesionRequestId: requestId, channel });
+  try {
+    if (channel === 'copy') {
+      const created = await createAdhesionPaymentUrl(ctx, { adhesionRequestId: requestId });
+      result = created.status === 200
+        ? { status: 200, body: { ok: true, paymentUrl: created.paymentUrl } }
+        : { status: created.status, body: created.body };
+    } else {
+      result = await sendAdhesionPaymentLink(ctx, { adhesionRequestId: requestId, channel });
+    }
+  } catch (err) {
+    console.error('[advisor/payment-link] Delivery threw:', err?.message);
+    result = fail(500, INTERNAL_ERROR);
   }
 
   await recordDispatch(ctx.supabaseAdmin, {
