@@ -44,6 +44,7 @@ import { applyProfileAccess } from './server/profileAccess.js';
 import { buildRequireAdmin } from './server/auth.js';
 import { setAdvisorStatusHandler, searchAdvisorsHandler, isAdvisorAccountActive } from './server/advisors.js';
 import { createSupervisorHandler } from './server/supervisors.js';
+import { updateEmailErrorResponse } from './server/updateEmailError.js';
 
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1010,8 +1011,9 @@ app.post('/api/update-user-email', requireAuth, requireAdmin, async (req, res) =
     );
 
     if (error) {
-      console.error('[update-user-email] Supabase error:', error.message);
-      return res.status(400).json({ error: error.message });
+      console.error('[update-user-email] Supabase error:', error.code, error.message);
+      const { status, error: message } = updateEmailErrorResponse(error);
+      return res.status(status).json({ error: message });
     }
 
     console.log(`[update-user-email] Email actualizado exitosamente para usuario ID: ${userId}`);
