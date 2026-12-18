@@ -248,6 +248,7 @@ export class ProducerRepository {
       email: row.email,
       phone: row.phone,
       dni: row.dni,
+      address: row.address ?? undefined,
       hasAccount: row.hasAccount,
       commissionRate: Number(row.commissionRate),
       status: row.status,

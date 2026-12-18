@@ -103,7 +103,7 @@ describe('mapAdvisorRow', () => {
       commission_rate: 10,
       created_at: '2026-07-20T15:00:00.000Z',
     };
-    const profile = { id: 'adv-1', first_name: 'Pedro', last_name: 'Gómez', dni: '30123456', is_active: true };
+    const profile = { id: 'adv-1', first_name: 'Pedro', last_name: 'Gómez', dni: '30123456', address: 'Alvarado 1880', is_active: true };
 
     const mapped = mapAdvisorRow(producer, profile, 3);
 
@@ -118,6 +118,7 @@ describe('mapAdvisorRow', () => {
       email: 'pedro@medinex.com',
       phone: '3416123456',
       dni: '30123456',
+      address: 'Alvarado 1880',
       status: 'active',
       isActive: true,
       hasAccount: true,

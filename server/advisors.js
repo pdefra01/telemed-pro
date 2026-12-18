@@ -59,6 +59,7 @@ export function mapAdvisorRow(producer, profile, referralCount = 0) {
     email: producer.email,
     phone: producer.phone,
     dni: profile?.dni ?? null,
+    address: profile?.address ?? null,
     status: producer.status,
     isActive: hasAccount ? profile.is_active !== false : producer.status === 'active',
     hasAccount,
@@ -168,7 +169,7 @@ export async function searchAdvisorsHandler(req, res, { supabaseAdmin }) {
 
   const { data: profiles, error: profilesError } = await supabaseAdmin
     .from('profiles')
-    .select('id, first_name, last_name, dni, is_active')
+    .select('id, first_name, last_name, dni, address, is_active')
     .eq('role', 'advisor');
 
   if (profilesError) {
