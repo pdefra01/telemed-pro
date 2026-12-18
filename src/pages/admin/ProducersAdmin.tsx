@@ -204,6 +204,12 @@ export const ProducersAdmin: React.FC = () => {
       setToastMsg("Datos del asesor actualizados con éxito.");
       setEditingProducer(null);
       await loadProducers();
+      // The rendered list comes from searchResults while a search is active,
+      // so it must be refreshed too or it keeps showing the old data.
+      const trimmed = searchTerm.trim();
+      if (trimmed.length >= 2) {
+        setSearchResults(await producerRepository.searchAdvisors(trimmed));
+      }
     } catch (err: any) {
       alert(err.message || "Error al actualizar el asesor.");
     } finally {
