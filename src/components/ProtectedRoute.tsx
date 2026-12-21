@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { User, Role } from '../types';
 import { isAffiliate } from '../utils/affiliate';
 
@@ -19,8 +19,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     children,
     redirectPath = '/login',
 }) => {
+    const location = useLocation();
+
     if (!user) {
-        return <Navigate to={redirectPath} replace />;
+        const from = `${location.pathname}${location.search}${location.hash}`;
+        return <Navigate to={redirectPath} replace state={{ from }} />;
     }
 
     if (allowedRoles && !allowedRoles.includes(user.role)) {
