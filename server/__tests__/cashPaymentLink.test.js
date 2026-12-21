@@ -7,11 +7,18 @@ import { sendCashPaymentLink } from '../cashPaymentLink.js';
 
 const inserts = [];
 const PROFILE = { id: 'p1', first_name: 'Ana', last_name: 'Pérez', full_name: 'Ana Pérez', email: 'ana@example.com', phone: '+54 9 11 5555-1234' };
-const INVOICE = { id: 'inv-1', period: '2026-12', status: 'issued' };
+const OWED = { owed: true, reason: 'window_period', period: '2026-12', amount: 45000, invoice_id: null, source: 'window' };
+const notOwed = (reason) => ({ owed: false, reason, period: null, amount: null, invoice_id: null, source: null });
+const rpcCalls = [];
 const LINK = 'https://app.test/#/payments';
 
-function createDb({ profile = PROFILE, invoice = INVOICE, subscription = null, insertError = null } = {}) {
+function createDb({ profile = PROFILE, owed = OWED, rpcError = null, rpcThrows = false, insertError = null } = {}) {
   return {
+    async rpc(name, args) {
+      rpcCalls.push({ name, args });
+      if (rpcThrows) throw new Error('rpc down');
+      return { data: rpcError ? null : owed, error: rpcError };
+    },
     from(table) {
       const chain = {
         select: () => chain,
@@ -20,7 +27,7 @@ function createDb({ profile = PROFILE, invoice = INVOICE, subscription = null, i
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => ({
-          data: table === 'profiles' ? profile : table === 'invoices' ? invoice : subscription,
+          data: table === 'profiles' ? profile : null,
           error: null,
         }),
         insert: async (row) => { inserts.push({ table, row }); return { error: insertError }; },
@@ -50,6 +57,7 @@ describe('sendCashPaymentLink', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     inserts.length = 0;
+    rpcCalls.length = 0;
     authorizeAdvisorAccess.mockResolvedValue({ ok: true, advisorId: 'adv-1' });
   });
 
@@ -104,19 +112,55 @@ describe('sendCashPaymentLink', () => {
     expect(inserts).toEqual([]);
   });
 
-  it('409 without an open issued invoice, sending nothing', async () => {
-    const { ctx, mail } = makeCtx({ invoice: null });
+  it('S1: sends with NO issued invoice when the cuota is owed (window), using the RPC period', async () => {
+    const { ctx } = makeCtx({ owed: OWED });
+    const r = await sendCashPaymentLink(ctx, { ...advisor, channel: 'whatsapp' });
+    expect(r.status).toBe(200);
+    expect(rpcCalls).toEqual([{ name: 'cash_owed_cuota', args: { p_profile_id: 'p1' } }]);
+    expect(ctx.waha.sendText.mock.calls[0][0].text).toContain('tu cuota 2026-12');
+  });
+
+  it.each([
+    ['active_debit', 'El afiliado tiene el débito automático activo.'],
+    ['nothing_unpaid', 'No hay una cuota para pagar.'],
+    ['no_plan', 'No hay una cuota para pagar.'],
+    ['bonus_month', 'Este mes no tiene cuota para pagar.'],
+    ['cancelled_affiliate', 'El afiliado no permite pagos en este momento.'],
+    ['suspended', 'El afiliado no permite pagos en este momento.'],
+    ['expired_window', 'No se puede pagar esta cuota en efectivo.'],
+    ['block_plan_unsupported', 'No se puede pagar esta cuota en efectivo.'],
+    ['some_future_reason', 'No se puede pagar esta cuota en efectivo.'],
+  ])('409 when not owed (%s), sending and auditing nothing', async (reason, message) => {
+    const { ctx, mail } = makeCtx({ owed: notOwed(reason) });
     const r = await sendCashPaymentLink(ctx, { ...advisor, channel: 'email' });
-    expect(r).toEqual({ status: 409, body: { ok: false, error: 'El afiliado no tiene facturas pendientes de pago.' } });
+    expect(r).toEqual({ status: 409, body: { ok: false, error: message } });
     expect(mail).not.toHaveBeenCalled();
+    expect(ctx.waha.sendText).not.toHaveBeenCalled();
     expect(inserts).toEqual([]);
   });
 
-  it('409 with an active automatic debit, sending nothing', async () => {
-    const { ctx } = makeCtx({ subscription: { status: 'authorized' } });
+  it('fails closed (502) and sends nothing when the owed RPC errors', async () => {
+    const { ctx, mail } = makeCtx({ rpcError: { message: 'db down' } });
     const r = await sendCashPaymentLink(ctx, { ...advisor, channel: 'whatsapp' });
-    expect(r).toEqual({ status: 409, body: { ok: false, error: 'El afiliado tiene el débito automático activo.' } });
+    expect(r.status).toBe(502);
+    expect(r.body.ok).toBe(false);
+    expect(mail).not.toHaveBeenCalled();
     expect(ctx.waha.sendText).not.toHaveBeenCalled();
+    expect(inserts).toEqual([]);
+  });
+
+  it('fails closed on an empty RPC result, even for the copy channel', async () => {
+    const { ctx } = makeCtx({ owed: null });
+    const r = await sendCashPaymentLink(ctx, { ...advisor, channel: 'copy' });
+    expect(r.status).toBe(502);
+    expect(inserts).toEqual([]);
+  });
+
+  it('fails closed when the owed RPC throws', async () => {
+    const { ctx } = makeCtx({ rpcThrows: true });
+    const r = await sendCashPaymentLink(ctx, { ...advisor, channel: 'copy' });
+    expect(r.status).toBe(500);
+    expect(r.body.ok).toBe(false);
     expect(inserts).toEqual([]);
   });
 
@@ -160,7 +204,7 @@ describe('sendCashPaymentLink', () => {
   });
 
   it('escapes HTML in the email', async () => {
-    const { ctx, mail } = makeCtx({ profile: { ...PROFILE, first_name: '<b>Ana</b>' }, invoice: { ...INVOICE, period: '<i>2026</i>' } });
+    const { ctx, mail } = makeCtx({ profile: { ...PROFILE, first_name: '<b>Ana</b>' }, owed: { ...OWED, period: '<i>2026</i>' } });
     await sendCashPaymentLink(ctx, { ...advisor, channel: 'email' });
     const { html } = mail.mock.calls[0][0];
     expect(html).toContain('&lt;b&gt;Ana&lt;/b&gt;');

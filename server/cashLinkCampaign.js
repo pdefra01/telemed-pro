@@ -2,13 +2,17 @@
 //
 // Admin action run with the monthly billing cycle: sends the cash payment link
 // (the /payments screen where the affiliate picks Rapipago or Pago Fácil) to
-// every affiliate with an ISSUED invoice for the period and NO active automatic
-// debit (odd/tasks/cash-payment-link-send.md, S2, S5, S8).
+// every affiliate with a plan who OWES the period and has no active automatic
+// debit, with or without an issued invoice
+// (odd/tasks/cash-payment-without-invoice.md, S1, S4, S6).
 //
+// - The DB decides who owes: list_cash_link_candidates (built on cash_owed_cuota;
+//   excludes cancelled, suspended, active debit, nothing owed and already notified).
 // - Reuses the message builders of cashPaymentLink.js and the transports of
 //   cashTicketDelivery.js; no ticket is created, no Mercado Pago call is made.
-// - Idempotent per invoice: claim_cash_link_notification / finish_cash_link_notification
-//   (table cash_link_notifications) so the same invoice is never notified twice.
+// - Idempotent per (profile, period): claim_cash_link_period_notification /
+//   finish_cash_link_period_notification (table cash_link_notifications), so the
+//   same affiliate is never notified twice for the same period.
 // - Best effort: recipients are processed sequentially and each one is wrapped
 //   so a failure marks it 'failed' (re-claimable on a later run) and the loop goes on.
 // - `sendCashLinksForPeriod` NEVER throws and logs only masked recipients.
@@ -18,10 +22,8 @@ import { deliverEmail, deliverWhatsApp, maskPhone } from './cashTicketDelivery.j
 import { buildCashLinkUrl, buildCashLinkEmail, buildCashLinkWhatsAppMessage } from './cashPaymentLink.js';
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MAX_INVOICES = 500;
+const MAX_CANDIDATES = 500;
 const CHUNK = 100;
-// payment_failed counts as active: the debit exists and MP keeps retrying it.
-const ACTIVE_DEBIT_STATUSES = ['authorized', 'payment_failed'];
 const INTERNAL_ERROR = 'Error interno del servidor.';
 const fail = (status, error) => ({ status, body: { ok: false, error } });
 
@@ -51,45 +53,21 @@ async function run(ctx, { period, dryRun }) {
     return fail(400, 'El período debe tener el formato AAAA-MM (por ejemplo 2026-12).');
   }
 
-  // One extra row tells us whether the cap cut the list.
-  const { data: invoiceRows, error: invoiceError } = await supabaseAdmin
-    .from('invoices')
-    .select('id, entity_id, period')
-    .eq('entity_type', 'affiliate')
-    .eq('status', 'issued')
-    .eq('period', period)
-    .order('created_at', { ascending: true })
-    .limit(MAX_INVOICES + 1);
-  if (invoiceError) {
-    console.error('[cash-link-campaign] Invoice query failed:', invoiceError.message);
-    return fail(502, 'No se pudieron consultar las facturas. No se envió ningún link.');
+  // Fail closed: if the owing list cannot be read nothing is sent.
+  const { data: listed, error: listError } = await supabaseAdmin.rpc('list_cash_link_candidates', {
+    p_period: period,
+    p_limit: MAX_CANDIDATES,
+  });
+  if (listError || !listed || typeof listed !== 'object' || !Array.isArray(listed.candidates)) {
+    console.error('[cash-link-campaign] Candidates query failed:', listError?.message ?? 'malformed result');
+    return fail(502, 'No se pudo consultar a los afiliados con cuota pendiente. No se envió ningún link.');
   }
-  const all = invoiceRows ?? [];
-  const truncated = all.length > MAX_INVOICES;
-  const invoices = all.slice(0, MAX_INVOICES);
-  const profileIds = [...new Set(invoices.map((i) => i.entity_id))];
-
-  // Active automatic debit -> excluded. Fail closed: if the check cannot be
-  // done nothing is sent.
-  const activeIds = new Set();
-  for (const ids of chunks(profileIds)) {
-    const { data, error } = await supabaseAdmin
-      .from('affiliate_payment_subscriptions')
-      .select('profile_id, status')
-      .in('profile_id', ids)
-      .in('status', ACTIVE_DEBIT_STATUSES);
-    if (error) {
-      console.error('[cash-link-campaign] Subscription check failed:', error.message);
-      return fail(502, 'No se pudo verificar el débito automático. No se envió ningún link.');
-    }
-    for (const row of data ?? []) activeIds.add(row.profile_id);
-  }
-
-  const candidates = invoices.filter((i) => !activeIds.has(i.entity_id));
-  const excluded = invoices.length - candidates.length;
+  const candidates = listed.candidates;
+  const truncated = listed.truncated === true;
+  const excluded = Number(listed.excluded_active_debit) || 0;
 
   const profiles = new Map();
-  for (const ids of chunks([...new Set(candidates.map((i) => i.entity_id))])) {
+  for (const ids of chunks([...new Set(candidates.map((c) => c.profile_id))])) {
     const { data, error } = await supabaseAdmin
       .from('profiles')
       .select('id, first_name, last_name, full_name, email, phone')
@@ -105,7 +83,7 @@ async function run(ctx, { period, dryRun }) {
     ok: true,
     period,
     dryRun,
-    total: invoices.length,
+    total: candidates.length,
     sent: 0,
     skipped: 0,
     failed: 0,
@@ -116,11 +94,12 @@ async function run(ctx, { period, dryRun }) {
 
   if (dryRun) {
     // Nothing is claimed, sent or recorded; contacts are masked.
-    summary.candidates = candidates.map((invoice) => {
-      const profile = profiles.get(invoice.entity_id);
+    summary.candidates = candidates.map((candidate) => {
+      const profile = profiles.get(candidate.profile_id);
       return {
-        invoice_id: invoice.id,
-        profile_id: invoice.entity_id,
+        profile_id: candidate.profile_id,
+        period: candidate.period,
+        amount: candidate.amount,
         email: maskEmail(String(profile?.email ?? '')),
         phone: maskPhone(profile?.phone),
         has_contact: Boolean(String(profile?.email ?? '').trim() || String(profile?.phone ?? '').trim()),
@@ -130,21 +109,22 @@ async function run(ctx, { period, dryRun }) {
   }
 
   const url = buildCashLinkUrl(ctx.publicAppUrl);
-  for (const invoice of candidates) {
-    const outcome = await processInvoice(ctx, invoice, profiles.get(invoice.entity_id), period, url);
+  for (const candidate of candidates) {
+    const outcome = await processCandidate(ctx, candidate, profiles.get(candidate.profile_id), url);
     summary[outcome] += 1;
   }
   return { status: 200, body: summary };
 }
 
 /** @returns {Promise<'sent'|'skipped'|'failed'|'already_notified'>} Never throws. */
-async function processInvoice(ctx, invoice, profile, period, url) {
+async function processCandidate(ctx, candidate, profile, url) {
   const { supabaseAdmin } = ctx;
+  const { profile_id: profileId, period } = candidate;
   let claimed = false;
   try {
-    const { data, error } = await supabaseAdmin.rpc('claim_cash_link_notification', {
-      p_invoice_id: invoice.id,
-      p_profile_id: invoice.entity_id,
+    const { data, error } = await supabaseAdmin.rpc('claim_cash_link_period_notification', {
+      p_profile_id: profileId,
+      p_period: period,
     });
     if (error) throw new Error(error.message || 'claim failed');
     if (data !== true) return 'already_notified';
@@ -161,13 +141,13 @@ async function processInvoice(ctx, invoice, profile, period, url) {
     const status = [email, whatsapp].includes('sent')
       ? 'sent'
       : [email, whatsapp].includes('failed') ? 'failed' : 'skipped';
-    await finish(supabaseAdmin, invoice.id, status, email, whatsapp);
+    await finish(supabaseAdmin, profileId, period, status, email, whatsapp);
     return status;
   } catch (err) {
     console.error('[cash-link-campaign] Recipient failed:', err?.message);
     if (claimed) {
       try {
-        await finish(supabaseAdmin, invoice.id, 'failed', 'failed', 'failed');
+        await finish(supabaseAdmin, profileId, period, 'failed', 'failed', 'failed');
       } catch (finishErr) {
         console.error('[cash-link-campaign] Could not mark failed:', finishErr?.message);
       }
@@ -176,9 +156,10 @@ async function processInvoice(ctx, invoice, profile, period, url) {
   }
 }
 
-async function finish(supabaseAdmin, invoiceId, status, email, whatsapp) {
-  const { error } = await supabaseAdmin.rpc('finish_cash_link_notification', {
-    p_invoice_id: invoiceId,
+async function finish(supabaseAdmin, profileId, period, status, email, whatsapp) {
+  const { error } = await supabaseAdmin.rpc('finish_cash_link_period_notification', {
+    p_profile_id: profileId,
+    p_period: period,
     p_status: status,
     p_email_status: email,
     p_whatsapp_status: whatsapp,

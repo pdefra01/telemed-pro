@@ -9,7 +9,7 @@
 import { CASH_PAYMENT_METHODS } from './cashPayments.js';
 import { claimAndIssueTicket, createInvoiceCashTicket, joinName, MP_ERROR, fail } from './cashPaymentHandlers.js';
 
-const NOT_OWED_MESSAGES = {
+export const NOT_OWED_MESSAGES = {
   no_plan: 'No hay una cuota para pagar.',
   no_window: 'No hay una cuota para pagar.',
   nothing_unpaid: 'No hay una cuota para pagar.',
@@ -18,7 +18,7 @@ const NOT_OWED_MESSAGES = {
   cancelled_affiliate: 'Tu cuenta no permite pagos en este momento.',
   suspended: 'Tu cuenta no permite pagos en este momento.',
 };
-const NOT_OWED_DEFAULT = 'No se puede pagar esta cuota en efectivo.';
+export const NOT_OWED_DEFAULT = 'No se puede pagar esta cuota en efectivo.';
 
 async function readOwed(supabaseAdmin, userId) {
   try {
