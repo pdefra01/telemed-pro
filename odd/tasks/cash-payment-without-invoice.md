@@ -13,7 +13,7 @@ The affiliate can pay the cuota in cash with no invoice issued beforehand; the i
 ## Tasks
 - [x] T1 (S2,S3,S6) DB: service-role RPC computing the oldest unpaid period + amount for a profile (existing issued invoice first, else window-based exactly as the cycle classifies; null when nothing owed: bonus, expired window, no plan, cancelled/suspended, active debit). pgTAP. Risk: item 1. Commit: c3adb13
 - [x] T2 (S1,S5,S6) DB: RPC that, for a payment with no invoice, issues the invoice (upsert by period, charge movement with the cycle's charge ref, window only if none, profile lock) and settles through post_payment_movement_from_webhook; cash_payment_attempts gets a profile+period target. pgTAP. Risk: item 1. Commit: ac91b72
-- [ ] T3 (S1,S3,S5) server: webhook correlation for a no-invoice reference (e.g. `affiliate:<profileId>:period:<YYYY-MM>`) calling T2; cash ticket endpoint without invoiceId; GET owed endpoint for the Payments screen. Risk: item 1 + item 3 (shared webhook, needs a differential check against master). Commit: -
+- [x] T3 (S1,S3,S5) server: webhook correlation for a no-invoice reference (e.g. `affiliate:<profileId>:period:<YYYY-MM>`) calling T2; cash ticket endpoint without invoiceId; GET owed endpoint for the Payments screen. Risk: item 1 + item 3 (shared webhook, needs a differential check against master). Commit: ecc658b
 - [ ] T4 (S1,S4) server: manual cash link and the automatic campaign stop requiring an issued invoice and use the T1 rule. Commit: -
 - [ ] T5 (S1,S3) UI: Payments.tsx offers cash when something is owed (no pendingInvoice needed). Commit: -
 - [ ] T6 (S1-S7) docs (manual, PRD, instructivo), full vitest, differential check of handlePaymentSettlement, native review (risk) and independent verifier. Commit: -
