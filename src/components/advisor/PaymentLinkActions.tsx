@@ -3,6 +3,7 @@ import { adhesionRepository } from '../../repositories/AdhesionRepository';
 
 export type PaymentLinkTarget = { profileId: string } | { adhesionRequestId: string };
 type Channel = 'whatsapp' | 'email' | 'copy';
+type Kind = 'subscription' | 'cash';
 
 interface PaymentLinkActionsProps {
   target: PaymentLinkTarget;
@@ -13,6 +14,11 @@ const SENT_MESSAGES: Record<'whatsapp' | 'email', string> = {
   email: 'Enlace enviado por email.',
 };
 
+const CASH_SENT_MESSAGES: Record<'whatsapp' | 'email', string> = {
+  whatsapp: 'Link de efectivo enviado por WhatsApp.',
+  email: 'Link de efectivo enviado por email.',
+};
+
 /**
  * Advisor / supervisor controls to send the affiliate's subscription link by
  * WhatsApp or email, or to copy it and pass it on by hand. Ownership is
@@ -20,15 +26,21 @@ const SENT_MESSAGES: Record<'whatsapp' | 'email', string> = {
  */
 export const PaymentLinkActions: React.FC<PaymentLinkActionsProps> = ({ target }) => {
   const [busy, setBusy] = useState<Channel | null>(null);
+  const isAffiliate = 'profileId' in target;
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
-  const run = async (channel: Channel) => {
+  const run = async (channel: Channel, kind: Kind = 'subscription') => {
     setBusy(channel);
     setNotice(null);
     try {
-      const { paymentUrl } = await adhesionRepository.sendAdvisorPaymentLink(target, channel);
+      let paymentUrl: string | undefined;
+      if (kind === 'cash' && 'profileId' in target) {
+        paymentUrl = (await adhesionRepository.sendAdvisorCashLink(target.profileId, channel)).url;
+      } else {
+        paymentUrl = (await adhesionRepository.sendAdvisorPaymentLink(target, channel)).paymentUrl;
+      }
       if (channel !== 'copy') {
-        setNotice({ kind: 'ok', text: SENT_MESSAGES[channel] });
+        setNotice({ kind: 'ok', text: (kind === 'cash' ? CASH_SENT_MESSAGES : SENT_MESSAGES)[channel] });
       } else if (paymentUrl) {
         try {
           await navigator.clipboard.writeText(paymentUrl);
@@ -39,7 +51,7 @@ export const PaymentLinkActions: React.FC<PaymentLinkActionsProps> = ({ target }
         }
       }
     } catch (err) {
-      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'No pudimos enviar el enlace de pago.' });
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : kind === 'cash' ? 'No pudimos enviar el link de efectivo.' : 'No pudimos enviar el enlace de pago.' });
     } finally {
       setBusy(null);
     }
@@ -49,11 +61,22 @@ export const PaymentLinkActions: React.FC<PaymentLinkActionsProps> = ({ target }
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Enviar link de suscripción" className="flex flex-wrap gap-2">
         <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('whatsapp')}>WhatsApp</button>
         <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('email')}>Email</button>
         <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('copy')}>Copiar link</button>
       </div>
+      {isAffiliate && (
+        <div role="group" aria-labelledby="cash-link-title" className="space-y-1 border-t border-gray-200 pt-2">
+          <p id="cash-link-title" className="text-xs font-semibold text-gray-700">Enviar link de efectivo (Rapipago / Pago Fácil)</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('whatsapp', 'cash')}>WhatsApp</button>
+            <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('email', 'cash')}>Email</button>
+            <button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run('copy', 'cash')}>Copiar link</button>
+          </div>
+          <p className="text-xs text-gray-500">El afiliado elige Rapipago o Pago Fácil al abrir el link.</p>
+        </div>
+      )}
       {notice?.kind === 'ok' && <p role="status" className="text-sm text-teal-700 break-all">{notice.text}</p>}
       {notice?.kind === 'error' && <p role="alert" className="text-sm text-red-600">{notice.text}</p>}
     </div>

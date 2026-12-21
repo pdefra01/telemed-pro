@@ -440,6 +440,19 @@ const Affiliates: React.FC = () => {
     }
   };
 
+  const handleSendAffiliateCashLink = async (profileId: string, channel: 'whatsapp' | 'email') => {
+    setSendingLinkChannel(channel);
+    try {
+      await adhesionRepository.sendAffiliateCashLink(profileId, channel);
+      toast(channel === 'whatsapp' ? "Link de efectivo enviado por WhatsApp" : "Link de efectivo enviado por mail", "success");
+      setPaymentLinkPatient(null);
+    } catch (error: any) {
+      toast(error.message || "Error al enviar el link de efectivo", "error");
+    } finally {
+      setSendingLinkChannel(null);
+    }
+  };
+
   const handleReleaseActivation = async (id: string) => {
     if (!window.confirm(
       "La activación automática de esta solicitud quedó trabada. Liberarla borra la cuenta de acceso incompleta " +
@@ -1166,7 +1179,7 @@ const Affiliates: React.FC = () => {
               <h3 className="text-lg font-bold text-white">Reenviar link de pago</h3>
               <p className="text-xs text-slate-400 mt-1">{paymentLinkPatient.name}</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div role="group" aria-label="Enviar link de suscripción" className="grid grid-cols-2 gap-3">
               {(['whatsapp', 'email'] as const).map((channel) => (
                 <button
                   key={channel}
@@ -1179,6 +1192,24 @@ const Affiliates: React.FC = () => {
                   {channel === 'whatsapp' ? 'WhatsApp' : 'Email'}
                 </button>
               ))}
+            </div>
+            <div role="group" aria-labelledby="cash-link-title" className="space-y-2 border-t border-white/10 pt-4">
+              <p id="cash-link-title" className="text-xs font-bold text-slate-300">Enviar link de efectivo (Rapipago / Pago Fácil)</p>
+              <div className="grid grid-cols-2 gap-3">
+                {(['whatsapp', 'email'] as const).map((channel) => (
+                  <button
+                    key={channel}
+                    type="button"
+                    onClick={() => handleSendAffiliateCashLink(paymentLinkPatient.id, channel)}
+                    disabled={sendingLinkChannel !== null}
+                    className="px-3 py-3 rounded-2xl text-sm font-bold bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {sendingLinkChannel === channel ? <Loader2 size={14} className="animate-spin" /> : channel === 'email' ? <Mail size={14} /> : <Phone size={14} />}
+                    {channel === 'whatsapp' ? 'WhatsApp' : 'Email'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">El afiliado elige Rapipago o Pago Fácil al abrir el link.</p>
             </div>
             <button
               type="button"

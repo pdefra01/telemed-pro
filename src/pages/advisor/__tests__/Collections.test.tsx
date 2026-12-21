@@ -6,7 +6,7 @@ import { adhesionRepository } from '../../../repositories/AdhesionRepository';
 import { CollectionAction, CollectionAffiliate, PendingAdhesion } from '../../../types';
 
 vi.mock('../../../repositories/AdhesionRepository', () => ({
-  adhesionRepository: { sendAdvisorPaymentLink: vi.fn() },
+  adhesionRepository: { sendAdvisorPaymentLink: vi.fn(), sendAdvisorCashLink: vi.fn() },
 }));
 
 vi.mock('../../../repositories/CollectionRepository', () => ({
@@ -385,11 +385,27 @@ describe('Collections (team view for supervisors and admins)', () => {
     const laura = await screen.findByTestId('collection-aff-1');
     expect(screen.queryByTestId('link-aff-1')).not.toBeInTheDocument();
     fireEvent.click(within(laura).getByRole('button', { name: /enviar link/i }));
-    fireEvent.click(within(screen.getByTestId('link-aff-1')).getByRole('button', { name: /whatsapp/i }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Enviar link de suscripción' })).getByRole('button', { name: /whatsapp/i }));
 
     expect(await screen.findByText('Enlace enviado por WhatsApp.')).toBeInTheDocument();
     expect(adhesionRepository.sendAdvisorPaymentLink).toHaveBeenCalledWith({ profileId: 'aff-1' }, 'whatsapp');
     expect(screen.queryByTestId('link-aff-2')).not.toBeInTheDocument();
+    expect(adhesionRepository.sendAdvisorCashLink).not.toHaveBeenCalled();
+  });
+
+  it('sends the cash link of the affiliate of the row, separate from the subscription link', async () => {
+    vi.mocked(adhesionRepository.sendAdvisorCashLink).mockResolvedValue({});
+    render(<Collections />);
+
+    const laura = await screen.findByTestId('collection-aff-1');
+    fireEvent.click(within(laura).getByRole('button', { name: /enviar link/i }));
+    const panel = within(screen.getByTestId('link-aff-1'));
+    expect(panel.getByText('El afiliado elige Rapipago o Pago Fácil al abrir el link.')).toBeInTheDocument();
+    fireEvent.click(within(panel.getByRole('group', { name: /enviar link de efectivo/i })).getByRole('button', { name: 'Email' }));
+
+    expect(await screen.findByText('Link de efectivo enviado por email.')).toBeInTheDocument();
+    expect(adhesionRepository.sendAdvisorCashLink).toHaveBeenCalledWith('aff-1', 'email');
+    expect(adhesionRepository.sendAdvisorPaymentLink).not.toHaveBeenCalled();
   });
 });
 
@@ -441,6 +457,7 @@ describe('Collections (pending adhesion requests)', () => {
 
     expect(await screen.findByText('Enlace enviado por WhatsApp.')).toBeInTheDocument();
     expect(adhesionRepository.sendAdvisorPaymentLink).toHaveBeenCalledWith({ adhesionRequestId: 'req-1' }, 'whatsapp');
+    expect(screen.queryByText(/link de efectivo/i)).not.toBeInTheDocument();
   });
 
   it('still renders the affiliates when the pending requests fail to load', async () => {
