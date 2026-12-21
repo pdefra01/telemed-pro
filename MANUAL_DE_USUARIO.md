@@ -40,7 +40,8 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 |---|---|
 | Individual, Familiar con débito automático en tarjeta de crédito, débito y débito QR | Suscripción mensual (débito automático) |
 | Prepago semestral / anual | Suscripción con cobro recurrente cada 6 / 12 meses |
-| Familiar con efectivo, transferencia, Rapipago o link | Pago único del primer período con Checkout Pro; los períodos siguientes se cobran por factura |
+| Familiar con efectivo, transferencia o link | Pago único del primer período con Checkout Pro; los períodos siguientes se cobran por factura |
+| Familiar con Rapipago | Ticket de pago en efectivo para el primer período (ver más abajo); los períodos siguientes se cobran por factura |
 
 **Verificación de correo (obligatoria)**: en el primer paso el titular recibe un código de 6 dígitos en su correo y debe ingresarlo para continuar. Se puede desactivar solo de forma explícita con `EMAIL_VERIFICATION_REQUIRED=false` (servidor) y `VITE_EMAIL_VERIFICATION_REQUIRED=false` (formulario), siempre las dos juntas.
 
@@ -55,6 +56,13 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 **Límite de intentos**: la activación desde el formulario público admite hasta 10 intentos cada 15 minutos por dirección IP. Al superarlo, el formulario sigue al paso de pago y la solicitud queda pendiente de revisión; el administrador puede aprobarla manualmente.
 
 **Primer pago con Checkout Pro:** una vez acreditado y aprobada la solicitud (automáticamente o por el administrador), el pago queda asentado en la cuenta del afiliado (factura del mes pagada, movimiento de cargo y de pago con recibo, plan activo y cobertura abierta si no la tenía). Da igual si el pago llega antes o después de la aprobación. Si se abona más que el importe de la factura, la diferencia queda como saldo a favor. Si el asiento no puede completarse por un motivo de negocio (por ejemplo, el afiliado no tiene plan), la solicitud queda en revisión del administrador; los errores técnicos se reintentan solos.
+
+**Pago en efectivo con Rapipago / Pago Fácil**: el formulario de adhesión ofrece **Rapipago / Pago Fácil** como opción de pago del plan Familiar; Pago Fácil, junto con Rapipago, también se puede elegir después desde la pantalla **Pagos** del afiliado para regularizar la factura pendiente. En ambos casos el sistema genera un **ticket con un código de pago** válido por **3 días**:
+- El ticket se muestra en la app (monto, código con botón **Copiar código**, fecha de vencimiento y **Abrir comprobante**) y además se envía por **correo** y por **WhatsApp** al afiliado (según tenga correo o teléfono cargado; si el envío falla, el ticket igual queda en la app).
+- El afiliado muestra el código en la ventanilla de Rapipago o Pago Fácil y paga.
+- La acreditación **no es instantánea**: el pago se registra cuando Rapipago / Pago Fácil lo informan a Mercado Pago, después de pagar en ventanilla. Una vez acreditado se asienta como cualquier otro pago: factura marcada como pagada y recibo o, en el alta, primer pago de la solicitud. Un ticket pendiente no registra nada en la cuenta corriente.
+- Por cada factura o solicitud de adhesión existe **un solo ticket abierto**: si el afiliado vuelve a apretar la opción de efectivo (o recarga la pantalla), se le muestra el mismo ticket, sin generar otro ni reenviarlo. Pasados los 3 días el ticket vence y se puede generar uno nuevo.
+- No se genera un ticket para una factura que ya no está pendiente de pago ni para un primer pago ya acreditado.
 
 Ambos planes incluyen consultas ilimitadas. Un cambio de precio rige solo para nuevas adhesiones: cada afiliado conserva el plan y el precio con los que se adhirió.
 
