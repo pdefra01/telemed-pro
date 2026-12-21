@@ -26,7 +26,7 @@ function formatDate(isoDate) {
   return date.toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
 }
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -94,7 +94,7 @@ export function buildCashTicketEmail({ fullName, paymentMethodId, amount, refere
   return { subject, text, html };
 }
 
-async function deliverEmail({ createMailTransporter, fromAddress }, recipient, message) {
+export async function deliverEmail({ createMailTransporter, fromAddress }, recipient, message) {
   if (!recipient.email || !String(recipient.email).trim()) return 'skipped';
   const to = normalizeEmail(recipient.email);
   if (!to) {
@@ -111,7 +111,7 @@ async function deliverEmail({ createMailTransporter, fromAddress }, recipient, m
   }
 }
 
-async function deliverWhatsApp({ waha }, recipient, text) {
+export async function deliverWhatsApp({ waha }, recipient, text) {
   if (!recipient.phone || !String(recipient.phone).trim()) return 'skipped';
   // WhatsApp gateway not configured on this deployment: nothing to attempt.
   if (!waha) return 'skipped';

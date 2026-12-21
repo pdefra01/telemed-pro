@@ -41,6 +41,7 @@ import { notifyDoctorAppointmentHandler } from './server/appointmentDoctorNotice
 import { livekitTokenHandler } from './server/livekitToken.js';
 import { sendAffiliatePaymentLink } from './server/affiliatePaymentLink.js';
 import { sendAdvisorPaymentLink } from './server/advisorPaymentLink.js';
+import { sendCashPaymentLink } from './server/cashPaymentLink.js';
 import { sendPaymentReceiptEmail } from './server/paymentReceipt.js';
 import { applyProfileAccess } from './server/profileAccess.js';
 import { buildRequireAdmin } from './server/auth.js';
@@ -463,6 +464,39 @@ const advisorPaymentLinkHandler = (target) => async (req, res) => {
 };
 app.post('/api/advisor/affiliates/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('profileId'));
 app.post('/api/advisor/adhesion-requests/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('adhesionRequestId'));
+
+/**
+ * POST /api/advisor/affiliates/:id/send-cash-link  (requireAuth; advisor owner or supervisor)
+ * POST /api/affiliates/:id/send-cash-link          (requireAdmin)
+ * Sends / copies the link to the affiliate Payments screen (/payments) where the
+ * affiliate picks Rapipago or Pago Facil. No MP call here. Body: { channel }.
+ */
+const cashLinkCtx = () => ({ supabaseAdmin, publicAppUrl: PUBLIC_APP_URL, waha, createMailTransporter, fromAddress: FROM_ADDRESS });
+app.post('/api/advisor/affiliates/:id/send-cash-link', requireAuth, async (req, res) => {
+  try {
+    const { data: caller, error } = await supabaseAdmin.from('profiles').select('role').eq('id', req.user.id).maybeSingle();
+    if (error) throw error;
+    const { status, body } = await sendCashPaymentLink(cashLinkCtx(), {
+      callerId: req.user.id,
+      callerRole: caller?.role,
+      profileId: req.params.id,
+      channel: req.body?.channel,
+    });
+    return res.status(status).json(body);
+  } catch (err) {
+    console.error('[advisor/send-cash-link] Error:', err);
+    return res.status(500).json({ ok: false, error: 'Error interno del servidor.' });
+  }
+});
+app.post('/api/affiliates/:id/send-cash-link', requireAuth, requireAdmin, async (req, res) => {
+  const { status, body } = await sendCashPaymentLink(cashLinkCtx(), {
+    callerId: req.user.id,
+    callerRole: 'admin',
+    profileId: req.params.id,
+    channel: req.body?.channel,
+  });
+  return res.status(status).json(body);
+});
 
 /**
  * POST /api/payments/cash-ticket
