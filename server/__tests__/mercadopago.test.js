@@ -374,7 +374,8 @@ describe('handlePaymentSettlement', () => {
     const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch }, { paymentId: 'pay-1b' });
 
     expect(result).toMatchObject({ outcome: 'not_approved', posted: false });
-    expect(supabaseAdmin.rpc).toHaveBeenCalledTimes(1);
+    // Only the audit write plus the cash-attempt status mirror (rejected is mirrored); no ledger RPC.
+    expect(supabaseAdmin.rpc.mock.calls.map(([n]) => n).sort()).toEqual(['record_mercadopago_payment_audit_event', 'sync_cash_payment_attempt_status']);
     expect(supabaseAdmin.rpc).toHaveBeenCalledWith('record_mercadopago_payment_audit_event', {
       p_mp_resource_id: 'pay-1b',
       p_mp_status: 'rejected',
@@ -1929,5 +1930,71 @@ describe('searchAuthorizedPayments', () => {
 
     expect(items).toHaveLength(6);
     expect(mpFetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('handlePaymentSettlement: cash ticket attempt sync', () => {
+  const REF = 'adhesion:adh-1:checkout';
+  const syncCalls = (db) => db.rpc.mock.calls.filter(([name]) => name === 'sync_cash_payment_attempt_status');
+
+  /** Stub with an adhesion_requests row; updates are accepted and ignored. */
+  function stubWithAdhesion(rpcResults = {}) {
+    const from = (table) => {
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        update: () => builder,
+        maybeSingle: async () => ({ data: table === 'adhesion_requests' ? { id: 'adh-1', payment_status: 'pending', mp_payment_id: null } : null, error: null }),
+        then: (resolve, reject) => Promise.resolve({ data: null, error: null }).then(resolve, reject),
+      };
+      return builder;
+    };
+    const rpc = vi.fn((name) => Promise.resolve(Object.prototype.hasOwnProperty.call(rpcResults, name) ? rpcResults[name] : { data: null, error: null }));
+    return { from, rpc };
+  }
+
+  it.each([
+    [{ status: 'approved' }, 'approved'],
+    [{ status: 'rejected' }, 'rejected'],
+    [{ status: 'cancelled' }, 'cancelled'],
+    [{ status: 'cancelled', status_detail: 'expired' }, 'expired'],
+  ])('mirrors %j as %s on the cash attempt keyed by the MP payment id', async (mpFields, expected) => {
+    const db = stubWithAdhesion();
+    const mpFetch = vi.fn().mockResolvedValue({ id: 4242, transaction_amount: 10, external_reference: REF, ...mpFields });
+    await handlePaymentSettlement({ supabaseAdmin: db, mpFetch }, { paymentId: '4242' });
+    expect(syncCalls(db)).toEqual([['sync_cash_payment_attempt_status', { p_mp_payment_id: '4242', p_status: expected }]]);
+  });
+
+  it.each(['pending', 'in_process', 'refunded', 'charged_back', 'authorized'])('does not call the sync for %s', async (status) => {
+    const db = stubWithAdhesion();
+    const mpFetch = vi.fn().mockResolvedValue({ id: 4243, status, transaction_amount: 10, external_reference: REF });
+    await handlePaymentSettlement({ supabaseAdmin: db, mpFetch }, { paymentId: '4243' });
+    expect(syncCalls(db)).toHaveLength(0);
+  });
+
+  it('syncs before any branch (also non-adhesion payments)', async () => {
+    const db = createSupabaseStub();
+    const mpFetch = vi.fn().mockResolvedValue({ id: 4245, status: 'rejected' });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch }, { paymentId: '4245' });
+    expect(result).toMatchObject({ outcome: 'not_approved', posted: false });
+    expect(syncCalls(db)).toEqual([['sync_cash_payment_attempt_status', { p_mp_payment_id: '4245', p_status: 'rejected' }]]);
+  });
+
+  it('a failing sync (error result or throw) does not change the settlement result', async () => {
+    const payment = { id: 4244, status: 'approved', transaction_amount: 10, external_reference: REF };
+    const baseline = stubWithAdhesion();
+    const expected = await handlePaymentSettlement({ supabaseAdmin: baseline, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: '4244' });
+    expect(expected).toMatchObject({ outcome: 'adhesion_paid' });
+
+    const erroring = stubWithAdhesion({ sync_cash_payment_attempt_status: { data: null, error: { message: 'sync down' } } });
+    expect(await handlePaymentSettlement({ supabaseAdmin: erroring, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: '4244' })).toEqual(expected);
+
+    const throwing = stubWithAdhesion();
+    const orig = throwing.rpc.getMockImplementation();
+    throwing.rpc.mockImplementation((name, args) => {
+      if (name === 'sync_cash_payment_attempt_status') throw new Error('sync boom');
+      return orig(name, args);
+    });
+    expect(await handlePaymentSettlement({ supabaseAdmin: throwing, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: '4244' })).toEqual(expected);
   });
 });

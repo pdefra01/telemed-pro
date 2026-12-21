@@ -31,6 +31,7 @@ import { startWhatsappBotRetentionJob } from './server/whatsappBotRetention.js';
 import { preapprovalTerms } from './server/pricing.js';
 import { computeAdvisorStats } from './server/advisorStats.js';
 import { createAdhesionPreapproval, createAdhesionCheckoutPreference } from './server/adhesionPayments.js';
+import { createInvoiceCashTicket, createAdhesionCashTicket } from './server/cashPaymentHandlers.js';
 import { sendAdhesionPaymentLink } from './server/adhesionPaymentLinkDelivery.js';
 import { normalize, checkDuplicatesHandler } from './server/adhesionChecks.js';
 import { updateAdhesionEmailHandler } from './server/adhesionEmail.js';
@@ -372,6 +373,22 @@ app.post('/api/adhesion/checkout-preference', async (req, res) => {
 });
 
 /**
+ * POST /api/adhesion/cash-ticket
+ * Public. Rapipago / Pago Facil ticket for the first period of a sign-up,
+ * created through the MP Payments API; reuses the open attempt.
+ */
+app.post('/api/adhesion/cash-ticket', async (req, res) => {
+  if (!mercadoPagoEnabled) {
+    return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
+  }
+  const { status, body } = await createAdhesionCashTicket(
+    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL },
+    { adhesionRequestId: req.body?.adhesionRequestId, paymentMethodId: req.body?.paymentMethodId }
+  );
+  return res.status(status).json(body);
+});
+
+/**
  * POST /api/adhesion/:id/send-payment-link
  * Public, mirrors /api/adhesion/preapproval. Re-fetches (or creates) a fresh
  * MP payment link for the adhesion request (server/adhesionPaymentLinkDelivery.js)
@@ -441,6 +458,22 @@ const advisorPaymentLinkHandler = (target) => async (req, res) => {
 };
 app.post('/api/advisor/affiliates/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('profileId'));
 app.post('/api/advisor/adhesion-requests/:id/send-payment-link', requireAuth, advisorPaymentLinkHandler('adhesionRequestId'));
+
+/**
+ * POST /api/payments/cash-ticket
+ * requireAuth. Rapipago / Pago Facil ticket for the caller's OWN invoice
+ * (ownership re-checked server-side); reuses the open attempt.
+ */
+app.post('/api/payments/cash-ticket', requireAuth, async (req, res) => {
+  if (!mercadoPagoEnabled) {
+    return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
+  }
+  const { status, body } = await createInvoiceCashTicket(
+    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL },
+    { user: req.user, invoiceId: req.body?.invoiceId, paymentMethodId: req.body?.paymentMethodId }
+  );
+  return res.status(status).json(body);
+});
 
 /**
  * POST /api/payments/checkout-preference

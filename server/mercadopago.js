@@ -591,6 +591,24 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
 
   const mpResourceId = String(payment.id);
 
+  // Cash tickets (Rapipago / Pago Facil): mirror the MP status onto the open
+  // attempt. Best effort and never throws: it must not alter settlement.
+  // pending / in_process / refunded / charged_back and anything else are skipped.
+  const cashAttemptStatus = payment.status === 'cancelled' && payment.status_detail === 'expired'
+    ? 'expired'
+    : ['approved', 'rejected', 'cancelled'].includes(payment.status) ? payment.status : null;
+  if (cashAttemptStatus) {
+    try {
+      const { error: syncError } = (await supabaseAdmin.rpc('sync_cash_payment_attempt_status', {
+        p_mp_payment_id: mpResourceId,
+        p_status: cashAttemptStatus,
+      })) || {};
+      if (syncError) console.error('[mercadopago] sync_cash_payment_attempt_status failed:', syncError.message);
+    } catch (err) {
+      console.error('[mercadopago] sync_cash_payment_attempt_status threw:', err?.message);
+    }
+  }
+
   // Sign-up first-period payment (Checkout Pro): recorded on the adhesion
   // request, never correlated to an invoice (none exists yet).
   const adhesionMatch = ADHESION_CHECKOUT_REFERENCE_PATTERN.exec(payment.external_reference || '');
