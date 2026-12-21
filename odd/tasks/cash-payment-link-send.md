@@ -14,7 +14,7 @@ An advisor, supervisor or admin can send an affiliate a message with a link to p
 ## Tasks
 - [x] T1 (S1,S3,S6) server: cash link message builder + send route for advisor/supervisor/admin (ownership guard reused, open issued invoice required, 409 if automatic debit is active, audit row in payment_link_dispatches). Route: inline/worker, test-first. Commit: 45c3118
 - [x] T2 (S1,S3) UI: "Enviar link de efectivo" button in advisor Collections (PaymentLinkActions) and the admin Affiliates modal. Route: worker, test-first. Commit: dd06ffd
-- [ ] T3 (S2,S5,S7,S8) migration + server: idempotency table per invoice and admin endpoint that sends the links for a period to affiliates without active debit. Risk: item 1 (new table). Route: worker, test-first (pgTAP + vitest). Commit: -
+- [x] T3 (S2,S5,S7,S8) migration + server: idempotency table per invoice and admin endpoint that sends the links for a period to affiliates without active debit. Risk: item 1 (new table). Route: worker, test-first (pgTAP + vitest). Commit: f646614
 - [ ] T4 (S2,S4) UI: after the monthly cycle in OCCBilling, call the endpoint and show the summary (sent / skipped / failed). Route: worker, test-first. Commit: -
 - [ ] T5 (S1-S8) docs, full vitest, differential check of the existing send-payment-link paths. Commit: -
 
