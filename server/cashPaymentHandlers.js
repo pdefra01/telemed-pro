@@ -10,9 +10,9 @@
 import { resolveSellablePlan, requiresCheckoutPayment } from './pricing.js';
 import { createCashTicket, cashTicketExpiry, CASH_PAYMENT_METHODS } from './cashPayments.js';
 
-const MP_ERROR = 'No se pudo generar el ticket de pago en efectivo. Intentá nuevamente.';
+export const MP_ERROR = 'No se pudo generar el ticket de pago en efectivo. Intentá nuevamente.';
 
-const fail = (status, error) => ({ status, body: { ok: false, error } });
+export const fail = (status, error) => ({ status, body: { ok: false, error } });
 
 const ticketBody = (t) => ({ ok: true, ticket: t });
 
@@ -22,19 +22,27 @@ function payerEmailOf(request) {
 
 /**
  * Shared claim -> (re-serve | create at MP -> record | release) flow.
- * `target` is { invoiceId } or { adhesionRequestId }.
+ * `target` is { invoiceId }, { adhesionRequestId } or { profileId, period }.
  */
-async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, externalReference, payerEmail, description, logTag, resolveRecipient }) {
+export async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, externalReference, payerEmail, description, logTag, resolveRecipient }) {
   const { supabaseAdmin, mpFetch, publicAppUrl } = ctx;
 
   const expiresAt = cashTicketExpiry();
-  const { data: claim, error: claimError } = await supabaseAdmin.rpc('claim_cash_payment_attempt', {
-    p_invoice_id: target.invoiceId ?? null,
-    p_adhesion_request_id: target.adhesionRequestId ?? null,
-    p_payment_method_id: paymentMethodId,
-    p_amount: amount,
-    p_expires_at: expiresAt.toISOString(),
-  });
+  const { data: claim, error: claimError } = target.period
+    ? await supabaseAdmin.rpc('claim_cash_payment_period_attempt', {
+      p_profile_id: target.profileId,
+      p_period: target.period,
+      p_payment_method_id: paymentMethodId,
+      p_amount: amount,
+      p_expires_at: expiresAt.toISOString(),
+    })
+    : await supabaseAdmin.rpc('claim_cash_payment_attempt', {
+      p_invoice_id: target.invoiceId ?? null,
+      p_adhesion_request_id: target.adhesionRequestId ?? null,
+      p_payment_method_id: paymentMethodId,
+      p_amount: amount,
+      p_expires_at: expiresAt.toISOString(),
+    });
   if (claimError || !claim) {
     console.error(`[${logTag}] claim_cash_payment_attempt failed:`, claimError?.message);
     return fail(502, MP_ERROR);
@@ -149,7 +157,7 @@ async function deliverNewTicket(ctx, { resolveRecipient, ticket, amount, logTag 
   }
 }
 
-const joinName = (first, last) => [first, last].filter(Boolean).join(' ').trim();
+export const joinName = (first, last) => [first, last].filter(Boolean).join(' ').trim();
 
 /**
  * Cash ticket for the caller's OWN monthly invoice (mirrors

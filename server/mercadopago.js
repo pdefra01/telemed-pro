@@ -273,6 +273,8 @@ export function resolveOccurredAt(resource, kind) {
 
 const ADHESION_CHECKOUT_REFERENCE_PATTERN = /^adhesion:([^:]+):checkout$/;
 const CHECKOUT_PRO_REFERENCE_PATTERN = /^affiliate:([^:]+):invoice:([^:]+)$/;
+// Cash ticket for a period with no invoice yet (odd/cash-payment-without-invoice).
+const CASH_PERIOD_REFERENCE_PATTERN = /^affiliate:([^:]+):period:(\d{4}-(?:0[1-9]|1[0-2]))$/;
 
 /**
  * Refresh-on-redelivery audit write for the `mercadopago_events` table,
@@ -559,6 +561,85 @@ async function handleAdhesionCheckoutPayment(ctx, payment, adhesionId) {
 }
 
 /**
+ * Settles an APPROVED cash payment whose reference names a profile and period
+ * (no invoice yet). Never throws; failures and deferrals are audited so an
+ * admin can see them (a deferral writes nothing in the ledger).
+ */
+async function handleCashPeriodPayment(ctx, payment, { profileId, period, externalRef, occurredAt }) {
+  const { supabaseAdmin } = ctx;
+  const mpResourceId = String(payment.id);
+  const audit = async (row) => {
+    const { error } = await writeMercadopagoAuditEvent(supabaseAdmin, {
+      event_type: 'payment',
+      mp_resource_id: mpResourceId,
+      mp_status: payment.status,
+      profile_id: profileId,
+      amount: payment.transaction_amount,
+      ...row,
+    });
+    return error ? error.message : null;
+  };
+
+  let rpcResult;
+  let rpcError;
+  try {
+    ({ data: rpcResult, error: rpcError } = (await supabaseAdmin.rpc('post_cash_period_payment', {
+      p_profile_id: profileId,
+      p_period: period,
+      p_amount: payment.transaction_amount,
+      p_external_ref: externalRef,
+      p_source: 'mercadopago',
+      p_occurred_at: occurredAt,
+    })) || {});
+  } catch (err) {
+    rpcError = { message: err?.message || String(err) };
+  }
+  if (!rpcError && !rpcResult) rpcError = { message: 'empty_rpc_result' };
+
+  if (rpcError) {
+    const auditError = await audit({
+      invoice_id: null,
+      outcome: 'rpc_error',
+      detail: rpcError.message,
+      resolution_state: 'pending',
+    });
+    return { outcome: 'rpc_error', posted: false, detail: rpcError.message, auditError };
+  }
+
+  // Deferred by the period RPC itself: nothing was written, an admin decides.
+  if (!rpcResult.posted && rpcResult.deferred_reason) {
+    const auditError = await audit({
+      invoice_id: rpcResult.invoice_id ?? null,
+      outcome: 'period_deferred',
+      detail: rpcResult.deferred_reason,
+      resolution_state: 'needs_admin',
+    });
+    return { ...rpcResult, outcome: 'period_deferred', auditError };
+  }
+
+  const outcome = rpcResult.posted ? (rpcResult.deferred_reason || 'posted') : 'duplicate';
+
+  if (rpcResult.posted) {
+    await notifyPaymentSettled(supabaseAdmin, { userId: profileId, amount: payment.transaction_amount });
+    if (ctx.sendPaymentReceipt && rpcResult.movement_id) {
+      try {
+        await ctx.sendPaymentReceipt({ movementId: rpcResult.movement_id });
+      } catch (err) {
+        console.error('[mercadopago] Payment receipt email failed (non-blocking):', err?.message || String(err));
+      }
+    }
+  }
+
+  const auditError = await audit({
+    invoice_id: rpcResult.invoice_id ?? null,
+    outcome,
+    resolution_state: NEEDS_ADMIN_SETTLEMENT_OUTCOMES.includes(outcome) ? 'needs_admin' : 'final',
+    detail: null,
+  });
+  return { outcome, ...rpcResult, auditError };
+}
+
+/**
  * Settles a re-fetched Mercado Pago payment against the receivables ledger
  * (D-A/D-B/D-C). Callable from BOTH the `payment` webhook topic (`paymentId`
  * known directly from the body) and the `subscription_authorized_payment`
@@ -640,6 +721,13 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
 
   const externalRef = `payment:mercadopago:${mpResourceId}`;
   const occurredAt = resolveOccurredAt(payment, 'payment');
+
+  // Cash payment with no invoice: post_cash_period_payment issues the invoice
+  // (or reuses the period's) and settles. Additive: other references skip this.
+  const periodMatch = CASH_PERIOD_REFERENCE_PATTERN.exec(payment.external_reference || '');
+  if (periodMatch) {
+    return handleCashPeriodPayment(ctx, payment, { profileId: periodMatch[1], period: periodMatch[2], externalRef, occurredAt });
+  }
 
   const correlation = await correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredAt);
 
@@ -962,7 +1050,7 @@ export function classifyPaymentSettlementOutcome(result) {
 
   // R25: a mismatched or stale reference, or an invoice that no longer
   // exists, is a human decision — never something a re-fetch resolves.
-  if (result.outcome === 'ref_mismatch' || result.outcome === 'invoice_not_found' || result.outcome === 'adhesion_not_found' || result.outcome === 'ledger_not_posted') return 'needs_admin';
+  if (result.outcome === 'ref_mismatch' || result.outcome === 'invoice_not_found' || result.outcome === 'adhesion_not_found' || result.outcome === 'ledger_not_posted' || result.outcome === 'period_deferred') return 'needs_admin';
 
   // R1-R5: still blocked on a dependency (link, invoice, coverage window) or
   // a transient DB error reading them — worth another attempt.

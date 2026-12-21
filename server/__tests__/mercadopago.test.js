@@ -1998,3 +1998,105 @@ describe('handlePaymentSettlement: cash ticket attempt sync', () => {
     expect(await handlePaymentSettlement({ supabaseAdmin: throwing, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: '4244' })).toEqual(expected);
   });
 });
+
+describe('handlePaymentSettlement: cash payment without invoice (reference affiliate:<id>:period:<YYYY-MM>)', () => {
+  const REF = 'affiliate:profile-9:period:2026-12';
+  const approved = { id: 9001, status: 'approved', transaction_amount: 14999.5, external_reference: REF, date_approved: '2026-12-02T15:00:00Z' };
+  const periodCalls = (db) => db.rpc.mock.calls.filter(([n]) => n === 'post_cash_period_payment');
+  const auditArgs = (db) => db.rpc.mock.calls.filter(([n]) => n === 'record_mercadopago_payment_audit_event').map(([, a]) => a);
+  const posted = { posted: true, movement_id: 'mv-9', invoice_id: 'inv-9', invoice_created: true, invoice_status: 'paid', coverage_extended: false, deferred_reason: null };
+  const stubWith = (result) => createSupabaseStub({
+    rpcResults: { post_cash_period_payment: result, record_mercadopago_payment_audit_event: { data: null, error: null } },
+  });
+
+  it('posts an approved payment once with the exact args, audits it final and sends the receipt', async () => {
+    const db = stubWith({ data: posted, error: null });
+    const sendPaymentReceipt = vi.fn().mockResolvedValue({ sent: true });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(approved), sendPaymentReceipt }, { paymentId: '9001' });
+
+    expect(periodCalls(db)).toEqual([['post_cash_period_payment', {
+      p_profile_id: 'profile-9',
+      p_period: '2026-12',
+      p_amount: 14999.5,
+      p_external_ref: 'payment:mercadopago:9001',
+      p_source: 'mercadopago',
+      p_occurred_at: '2026-12-02T15:00:00Z',
+    }]]);
+    expect(db.rpc.mock.calls.map(([n]) => n)).not.toContain('post_payment_movement_from_webhook');
+    expect(result).toMatchObject({ outcome: 'posted', posted: true, invoice_id: 'inv-9', invoice_created: true });
+    expect(auditArgs(db)).toEqual([expect.objectContaining({
+      p_mp_resource_id: '9001', p_outcome: 'posted', p_resolution_state: 'final', p_invoice_id: 'inv-9', p_profile_id: 'profile-9', p_amount: 14999.5, p_detail: null,
+    })]);
+    expect(sendPaymentReceipt).toHaveBeenCalledWith({ movementId: 'mv-9' });
+  });
+
+  it('a redelivery (posted false, no deferral) is a duplicate: no receipt', async () => {
+    const db = stubWith({ data: { ...posted, posted: false, movement_id: null, invoice_created: false }, error: null });
+    const sendPaymentReceipt = vi.fn();
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(approved), sendPaymentReceipt }, { paymentId: '9001' });
+    expect(result).toMatchObject({ outcome: 'duplicate', posted: false });
+    expect(sendPaymentReceipt).not.toHaveBeenCalled();
+    expect(auditArgs(db)[0]).toMatchObject({ p_outcome: 'duplicate', p_resolution_state: 'final' });
+  });
+
+  it.each(['affiliate_cancelled', 'suspended', 'no_window'])('records the %s deferral for an admin and sends nothing', async (reason) => {
+    const db = stubWith({ data: { posted: false, deferred_reason: reason, invoice_id: null, invoice_created: false }, error: null });
+    const sendPaymentReceipt = vi.fn();
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(approved), sendPaymentReceipt }, { paymentId: '9001' });
+    expect(result).toMatchObject({ outcome: 'period_deferred', posted: false, deferred_reason: reason });
+    expect(classifyPaymentSettlementOutcome(result)).toBe('needs_admin');
+    expect(sendPaymentReceipt).not.toHaveBeenCalled();
+    expect(auditArgs(db)).toEqual([expect.objectContaining({
+      p_outcome: 'period_deferred', p_detail: reason, p_resolution_state: 'needs_admin', p_profile_id: 'profile-9', p_amount: 14999.5,
+    })]);
+  });
+
+  it('records a webhook-RPC deferral of a posted payment (window_reset) as needs_admin', async () => {
+    const db = stubWith({ data: { ...posted, deferred_reason: 'window_reset' }, error: null });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: '9001' });
+    expect(result).toMatchObject({ outcome: 'window_reset', posted: true });
+    expect(auditArgs(db)[0]).toMatchObject({ p_outcome: 'window_reset', p_resolution_state: 'needs_admin' });
+  });
+
+  it.each([
+    ['an RPC error', { data: null, error: { message: 'db down' } }],
+    ['a thrown RPC', null],
+  ])('%s does not throw: audited rpc_error pending and retried later', async (_label, result) => {
+    const db = stubWith(result);
+    if (!result) {
+      const orig = db.rpc.getMockImplementation();
+      db.rpc.mockImplementation((n, a) => { if (n === 'post_cash_period_payment') throw new Error('boom'); return orig(n, a); });
+    }
+    const out = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: '9001' });
+    expect(out).toMatchObject({ outcome: 'rpc_error', posted: false });
+    expect(classifyPaymentSettlementOutcome(out)).toBe('still_pending');
+    expect(auditArgs(db)).toEqual([expect.objectContaining({ p_outcome: 'rpc_error', p_resolution_state: 'pending', p_profile_id: 'profile-9' })]);
+  });
+
+  it.each(['pending', 'in_process', 'rejected', 'cancelled'])('%s is only audited, never posted', async (status) => {
+    const db = stubWith({ data: posted, error: null });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue({ ...approved, status }) }, { paymentId: '9001' });
+    expect(result).toMatchObject({ outcome: 'not_approved', posted: false });
+    expect(periodCalls(db)).toHaveLength(0);
+    expect(auditArgs(db)[0]).toMatchObject({ p_outcome: 'not_approved' });
+  });
+
+  it('a malformed period reference is not treated as a period payment (existing ref_mismatch path)', async () => {
+    const db = stubWith({ data: posted, error: null });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue({ ...approved, external_reference: 'affiliate:profile-9:period:2026-13' }) }, { paymentId: '9001' });
+    expect(result).toMatchObject({ outcome: 'ref_mismatch', posted: false });
+    expect(periodCalls(db)).toHaveLength(0);
+  });
+
+  it('preserves the invoice reference path: webhook RPC, never the period RPC', async () => {
+    const invoice = { id: 'inv-1', entity_id: 'profile-1', entity_type: 'affiliate', status: 'issued' };
+    const db = createSupabaseStub({
+      tables: { invoices: { maybeSingle: async () => ({ data: invoice, error: null }) } },
+      rpcResult: { data: { posted: true, movement_id: 'mv-1', invoice_id: 'inv-1', deferred_reason: null }, error: null },
+    });
+    const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue({ id: 5, status: 'approved', transaction_amount: 10, external_reference: 'affiliate:profile-1:invoice:inv-1', date_approved: '2026-03-15T10:00:00Z' }) }, { paymentId: '5' });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+    expect(periodCalls(db)).toHaveLength(0);
+    expect(db.rpc.mock.calls.map(([n]) => n)).toContain('post_payment_movement_from_webhook');
+  });
+});
