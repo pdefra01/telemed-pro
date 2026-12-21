@@ -273,6 +273,88 @@ describe('Patient Payments Screen (de-mocked)', () => {
     expect(screen.getByText(/No pudimos cargar tu historial de transacciones/i)).toBeDefined();
   });
 
+  describe('cash owed lookup', () => {
+    const mockOwed = (owedBody: any, ok = true) => {
+      vi.mocked(global.fetch).mockImplementation((async (url: string) => {
+        if (url === '/api/payments/cash-owed') return { ok, json: async () => owedBody };
+        return { ok: true, json: async () => ({}) };
+      }) as any);
+    };
+
+    it('fetches /api/payments/cash-owed with the Bearer token on load', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(0);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([]);
+      mockOwed({ owed: false, reason: 'nothing_owed', period: null, amount: null, source: null });
+
+      render(<Payments user={MOCK_PATIENT} />);
+
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-owed', {
+          headers: { Authorization: 'Bearer test-token' },
+        });
+      });
+    });
+
+    it('offers cash with the period and amount when owed and there is NO pending invoice', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(0);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([]);
+      mockOwed({ owed: true, reason: 'window_cuota', period: '2026-12', amount: 49999, source: 'window' });
+
+      render(<Payments user={MOCK_PATIENT} />);
+
+      expect(await screen.findByText(/Pagar en efectivo \(Rapipago \/ Pago Fácil\)/)).toBeDefined();
+      expect(screen.getByText(`Cuota 2026-12: $${(49999).toLocaleString('es-AR')}`)).toBeDefined();
+      expect((screen.getByRole('button', { name: /^Rapipago$/ }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole('button', { name: /^Pago Fácil$/ }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.queryByText(/Tus pagos están al día/i)).toBeNull();
+      expect(screen.queryByText('Regularizar Ahora')).toBeNull();
+    });
+
+    it('hides the cash block when nothing is owed', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(0);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([]);
+      mockOwed({ owed: false, reason: 'nothing_owed', period: null, amount: null, source: null });
+
+      render(<Payments user={MOCK_PATIENT} />);
+
+      expect(await screen.findByText(/Tus pagos están al día/i)).toBeDefined();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-owed', expect.anything()));
+      expect(screen.queryByText(/Pagar en efectivo/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Rapipago$/ })).toBeNull();
+    });
+
+    it('hides the cash block without crashing or toasting when the owed request fails (HTTP error)', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(50000);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([makeInvoice({ status: 'issued' })]);
+      mockOwed({ error: 'boom' }, false);
+
+      render(<Payments user={MOCK_PATIENT} />);
+
+      expect(await screen.findByText('Regularizar Ahora')).toBeDefined();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-owed', expect.anything()));
+      expect(screen.queryByText(/Pagar en efectivo/)).toBeNull();
+      expect(mockToast).not.toHaveBeenCalled();
+    });
+
+    it('hides the cash block without crashing or toasting when the owed request rejects (network)', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(50000);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([makeInvoice({ status: 'issued' })]);
+      vi.mocked(global.fetch).mockRejectedValue(new Error('network down'));
+
+      render(<Payments user={MOCK_PATIENT} />);
+
+      expect(await screen.findByText('Regularizar Ahora')).toBeDefined();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-owed', expect.anything()));
+      expect(screen.queryByText(/Pagar en efectivo/)).toBeNull();
+      expect(mockToast).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cash payment (Rapipago / Pago Fácil)', () => {
     const cashTicket = {
       paymentMethodId: 'rapipago',
@@ -281,6 +363,17 @@ describe('Patient Payments Screen (de-mocked)', () => {
       expiresAt: '2026-08-10T15:00:00.000-03:00',
       status: 'pending',
     };
+    const owedBody = { owed: true, reason: 'issued_invoice', period: '2026-07', amount: 50000, source: 'invoice' };
+
+    const mockCashFetch = (ticketResponse: any) => {
+      vi.mocked(global.fetch).mockImplementation((async (url: string) => {
+        if (url === '/api/payments/cash-owed') return { ok: true, json: async () => owedBody };
+        if (url === '/api/payments/cash-ticket') return ticketResponse;
+        return { ok: true, json: async () => ({}) };
+      }) as any);
+    };
+
+    const cashCalls = () => vi.mocked(global.fetch).mock.calls.filter(c => c[0] === '/api/payments/cash-ticket');
 
     const renderPending = async () => {
       vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(50000);
@@ -288,22 +381,21 @@ describe('Patient Payments Screen (de-mocked)', () => {
       vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([makeInvoice({ id: 'inv-cash', status: 'issued' })]);
       render(<Payments user={MOCK_PATIENT} />);
       await screen.findByText('Regularizar Ahora');
+      await screen.findByRole('button', { name: /^Rapipago$/ });
     };
 
     it('offers the cash option next to the Mercado Pago button', async () => {
+      mockCashFetch({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) });
       await renderPending();
 
       expect(screen.getByText('Regularizar Ahora')).toBeDefined();
       expect(screen.getByText(/Pagar en efectivo \(Rapipago \/ Pago Fácil\)/)).toBeDefined();
-      expect(screen.getByRole('button', { name: /^Rapipago$/ })).toBeDefined();
+      expect(screen.getByText(`Cuota 2026-07: $${(50000).toLocaleString('es-AR')}`)).toBeDefined();
       expect(screen.getByRole('button', { name: /^Pago Fácil$/ })).toBeDefined();
     });
 
-    it('requests the ticket with the Bearer token and the chosen method, then renders the ticket card without redirecting', async () => {
-      vi.mocked(global.fetch).mockResolvedValue({
-        ok: true,
-        json: async () => ({ ok: true, ticket: cashTicket }),
-      } as any);
+    it('requests the ticket with the Bearer token and ONLY the chosen method (no invoiceId), then renders the ticket card without redirecting', async () => {
+      mockCashFetch({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) });
       await renderPending();
 
       fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
@@ -312,41 +404,84 @@ describe('Patient Payments Screen (de-mocked)', () => {
         expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-ticket', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },
-          body: JSON.stringify({ invoiceId: 'inv-cash', paymentMethodId: 'rapipago' }),
+          body: JSON.stringify({ paymentMethodId: 'rapipago' }),
         });
       });
+      expect(String((cashCalls()[0][1] as any).body)).not.toContain('invoiceId');
       expect(await screen.findByText('8009998887776')).toBeDefined();
       expect(screen.getByText(/Vence el 10\/8\/2026\. Pagá en cualquier sucursal/)).toBeDefined();
       expect(screen.getByText('Mostrá este código en la ventanilla de Rapipago')).toBeDefined();
       const link = screen.getByRole('link', { name: /Abrir comprobante/i });
       expect(link.getAttribute('href')).toBe(cashTicket.ticketUrl);
       expect(window.location.href).toBe('');
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(cashCalls()).toHaveLength(1);
+    });
+
+    it('renders the ticket card with the period/amount of the response when present', async () => {
+      mockCashFetch({
+        ok: true,
+        json: async () => ({ ok: true, ticket: cashTicket, period: '2026-06', amount: 42000 }),
+      });
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
+
+      await screen.findByText('8009998887776');
+      expect(screen.getByText(`$${(42000).toLocaleString('es-AR')}`)).toBeDefined();
+      expect(screen.getByText('Cuota 2026-06')).toBeDefined();
+    });
+
+    it('falls back to the owed amount and period in the ticket card when the response has none', async () => {
+      mockCashFetch({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) });
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
+
+      await screen.findByText('8009998887776');
+      expect(screen.getByText('Monto a pagar')).toBeDefined();
+      expect(screen.getByText('Cuota 2026-07')).toBeDefined();
     });
 
     it('sends pagofacil when Pago Fácil is chosen', async () => {
-      vi.mocked(global.fetch).mockResolvedValue({
-        ok: true,
-        json: async () => ({ ok: true, ticket: { ...cashTicket, paymentMethodId: 'pagofacil' } }),
-      } as any);
+      mockCashFetch({ ok: true, json: async () => ({ ok: true, ticket: { ...cashTicket, paymentMethodId: 'pagofacil' } }) });
       await renderPending();
 
       fireEvent.click(screen.getByRole('button', { name: /^Pago Fácil$/ }));
 
       await waitFor(() => {
         expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-ticket', expect.objectContaining({
-          body: JSON.stringify({ invoiceId: 'inv-cash', paymentMethodId: 'pagofacil' }),
+          body: JSON.stringify({ paymentMethodId: 'pagofacil' }),
         }));
       });
       expect(await screen.findByText('Mostrá este código en la ventanilla de Pago Fácil')).toBeDefined();
     });
 
+    it('works end to end with NO pending invoice (owed by window)', async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(0);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([]);
+      vi.mocked(global.fetch).mockImplementation((async (url: string) => {
+        if (url === '/api/payments/cash-owed') {
+          return { ok: true, json: async () => ({ owed: true, reason: 'window', period: '2026-12', amount: 49999, source: 'window' }) };
+        }
+        return { ok: true, json: async () => ({ ok: true, ticket: cashTicket, period: '2026-12', amount: 49999 }) };
+      }) as any);
+      render(<Payments user={MOCK_PATIENT} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Rapipago$/ }));
+
+      expect(await screen.findByText('8009998887776')).toBeDefined();
+      expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-ticket', expect.objectContaining({
+        body: JSON.stringify({ paymentMethodId: 'rapipago' }),
+      }));
+    });
+
     it('shows the server message in an error toast, no ticket and no redirect (409)', async () => {
-      vi.mocked(global.fetch).mockResolvedValue({
+      mockCashFetch({
         ok: false,
         status: 409,
         json: async () => ({ error: 'Tu pago está en proceso, reintentá en unos segundos.' }),
-      } as any);
+      });
       await renderPending();
 
       fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
@@ -359,7 +494,7 @@ describe('Patient Payments Screen (de-mocked)', () => {
     });
 
     it('does not call checkout-preference when paying in cash', async () => {
-      vi.mocked(global.fetch).mockResolvedValue({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) } as any);
+      mockCashFetch({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) });
       await renderPending();
 
       fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
