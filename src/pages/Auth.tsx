@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { safeReturnPath } from '../utils/safeReturnPath';
 import { User, Role } from '../types';
 import { MOCK_PATIENT, MOCK_DOCTORS } from '../constants';
 import { Phone, CreditCard, Mail, Lock, ArrowRight, ShieldCheck, Stethoscope, Building, UserCircle, AlertCircle, User as UserIcon, Briefcase } from 'lucide-react';
@@ -417,6 +419,19 @@ const Auth: React.FC<AuthProps> = ({ onLogin }) => {
       </div>
     </div>
   );
+};
+
+/**
+ * The /login route: the form for a visitor; once logged in, return to the
+ * location the visitor originally asked for (state.from, validated as an
+ * internal path) or to the default landing "/". Guards on the target route
+ * still apply because this is an ordinary navigation.
+ */
+export const LoginRoute: React.FC<{ user: User | null; onLogin: (user: User) => void }> = ({ user, onLogin }) => {
+  const location = useLocation();
+  if (!user) return <Auth onLogin={onLogin} />;
+  const from = (location.state as { from?: unknown } | null)?.from;
+  return <Navigate to={safeReturnPath(from) ?? '/'} replace />;
 };
 
 export default Auth;

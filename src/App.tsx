@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { User, Patient, Doctor } from './types';
-import Auth from './pages/Auth';
+import { LoginRoute } from './pages/Auth';
 import Layout from './components/Layout';
 import PatientDashboard from './pages/patient/PatientDashboard';
 import DoctorDashboard from './pages/doctor/DoctorDashboard';
@@ -356,7 +356,7 @@ const App: React.FC = () => {
     <Routes>
       <Route
         path="/login"
-        element={!user ? <Auth onLogin={handleLogin} /> : <Navigate to="/" />}
+        element={<LoginRoute user={user} onLogin={handleLogin} />}
       />
 
       <Route

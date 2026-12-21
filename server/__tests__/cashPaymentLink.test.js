@@ -8,7 +8,7 @@ import { sendCashPaymentLink } from '../cashPaymentLink.js';
 const inserts = [];
 const PROFILE = { id: 'p1', first_name: 'Ana', last_name: 'Pérez', full_name: 'Ana Pérez', email: 'ana@example.com', phone: '+54 9 11 5555-1234' };
 const INVOICE = { id: 'inv-1', period: '2026-12', status: 'issued' };
-const LINK = 'https://app.test/payments';
+const LINK = 'https://app.test/#/payments';
 
 function createDb({ profile = PROFILE, invoice = INVOICE, subscription = null, insertError = null } = {}) {
   return {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { sendCashLinksForPeriod } from '../cashLinkCampaign.js';
 
 const PERIOD = '2026-12';
-const LINK = 'https://app.test/payments';
+const LINK = 'https://app.test/#/payments';
 
 function profileOf(n, over = {}) {
   return {
