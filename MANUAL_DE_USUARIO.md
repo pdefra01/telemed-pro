@@ -64,6 +64,19 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 - Por cada factura o solicitud de adhesión existe **un solo ticket abierto**: si el afiliado vuelve a apretar la opción de efectivo (o recarga la pantalla), se le muestra el mismo ticket, sin generar otro ni reenviarlo. Pasados los 3 días el ticket vence y se puede generar uno nuevo.
 - No se genera un ticket para una factura que ya no está pendiente de pago ni para un primer pago ya acreditado.
 
+**Link de efectivo (envío al afiliado)**: asesores, supervisores y administradores pueden enviarle al afiliado un **link de efectivo** por **WhatsApp** o **correo**, para que regularice su factura abierta en Rapipago o Pago Fácil.
+- *Asesores y supervisores*: en **Cobranzas**, el bloque **Enviar link de efectivo (Rapipago / Pago Fácil)** tiene los botones **WhatsApp**, **Email** y **Copiar link**. *Administradores*: en **Afiliados**, el modal **Reenviar link de pago** tiene el mismo bloque con **WhatsApp** y **Email**.
+- Pueden usarlo el asesor dueño del afiliado, el supervisor de ese asesor y el administrador (para cualquier afiliado).
+- El mensaje **no trae un ticket ni un código**: solo incluye un link a la pantalla **Pagos** de la app (`/payments`), donde el afiliado (que debe iniciar sesión) elige **Rapipago** o **Pago Fácil** y se genera el ticket como se explicó arriba.
+- Requiere que el afiliado tenga una **factura emitida y abierta**; si no la tiene, se rechaza con "El afiliado no tiene facturas pendientes de pago". También se rechaza si el afiliado tiene el **débito automático activo** ("El afiliado tiene el débito automático activo"). Si falta un correo o teléfono válido, se avisa y no se envía.
+
+**Envío automático con el ciclo mensual (administradores)**: en **OCC Billing Center** (`/billing`), junto a **Procesar Ciclo Mensual**, hay una casilla **Enviar link de pago en efectivo (Rapipago / Pago Fácil) a los afiliados sin débito automático**, **tildada por defecto**.
+- Las facturas **solo se emiten con ese ciclo del administrador**: no existe una corrida mensual automática. Por eso el envío automático alcanza únicamente a los afiliados cuya factura del período ya existe y está emitida.
+- Con la casilla tildada, al terminar el ciclo se envía el link a los afiliados con factura emitida del período que **no** tienen débito automático activo. Se intenta por **WhatsApp y por correo**.
+- Nunca se envía dos veces por la misma factura: si se vuelve a correr el ciclo, esos afiliados figuran como ya notificados.
+- Al final, el mensaje del ciclo agrega la línea **Links de efectivo: X enviados, Y sin contacto, Z con error, W ya notificados**.
+- Si el envío falla, el resultado del ciclo no cambia (se avisa aparte). Un afiliado cuyo envío falló se puede reintentar volviendo a correr el ciclo; los ya enviados no se repiten.
+
 Ambos planes incluyen consultas ilimitadas. Un cambio de precio rige solo para nuevas adhesiones: cada afiliado conserva el plan y el precio con los que se adhirió.
 
 **Administradores (`Planes`)**: la lista muestra tipo, opción de pago, si está ofrecido, precio, meses, tamaño y comisión del asesor. Un plan en uso es de solo lectura; para cambiar precio o condiciones use **Crear nueva version** (al ofrecer la nueva, la anterior se retira sola).
