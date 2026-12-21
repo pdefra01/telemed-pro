@@ -611,6 +611,62 @@ describe('AdhesionRepository', () => {
     });
   });
 
+  describe('sendAdvisorPaymentLink (unchanged by the cash link)', () => {
+    it('still POSTs to the advisor send-payment-link endpoints and returns the paymentUrl', async () => {
+      vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: 'jwt-1' } } } as any);
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ ok: true, paymentUrl: 'https://mp.test/x' }) } as any);
+      await expect(repository.sendAdvisorPaymentLink({ profileId: 'p1' }, 'copy')).resolves.toEqual({ paymentUrl: 'https://mp.test/x' });
+      expect(fetchSpy).toHaveBeenCalledWith('/api/advisor/affiliates/p1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'copy' }) }));
+      await repository.sendAdvisorPaymentLink({ adhesionRequestId: 'r1' }, 'email');
+      expect(fetchSpy).toHaveBeenCalledWith('/api/advisor/adhesion-requests/r1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'email' }) }));
+    });
+  });
+
+  describe('cash payment link (Rapipago / Pago Fácil)', () => {
+    beforeEach(() => {
+      vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: 'jwt-1' } } } as any);
+    });
+
+    it.each(['whatsapp', 'email', 'copy'] as const)('advisor: POSTs %s to the advisor endpoint with the bearer token', async (channel) => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) } as any);
+      await repository.sendAdvisorCashLink('p 1', channel);
+      expect(fetchSpy).toHaveBeenCalledWith('/api/advisor/affiliates/p%201/send-cash-link', expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer jwt-1', 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ channel }),
+      }));
+    });
+
+    it.each(['whatsapp', 'email', 'copy'] as const)('admin: POSTs %s to the admin endpoint with the bearer token', async (channel) => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) } as any);
+      await repository.sendAffiliateCashLink('p1', channel);
+      expect(fetchSpy).toHaveBeenCalledWith('/api/affiliates/p1/send-cash-link', expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer jwt-1' }),
+        body: JSON.stringify({ channel }),
+      }));
+    });
+
+    it('returns the url for copy', async () => {
+      vi.spyOn(window, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true, url: 'https://app.test/payments' }) } as any);
+      await expect(repository.sendAdvisorCashLink('p1', 'copy')).resolves.toEqual({ url: 'https://app.test/payments' });
+      vi.spyOn(window, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true, url: 'https://app.test/payments' }) } as any);
+      await expect(repository.sendAffiliateCashLink('p1', 'copy')).resolves.toEqual({ url: 'https://app.test/payments' });
+    });
+
+    it('surfaces the server message on error (both roles)', async () => {
+      vi.spyOn(window, 'fetch').mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'El afiliado ya tiene el débito automático activo.' }) } as any);
+      await expect(repository.sendAdvisorCashLink('p1', 'email')).rejects.toThrow('El afiliado ya tiene el débito automático activo.');
+      await expect(repository.sendAffiliateCashLink('p1', 'email')).rejects.toThrow('El afiliado ya tiene el débito automático activo.');
+    });
+
+    it('falls back to a generic message when the body is not JSON', async () => {
+      vi.spyOn(window, 'fetch').mockResolvedValue({ ok: false, json: async () => { throw new Error('x'); } } as any);
+      await expect(repository.sendAdvisorCashLink('p1', 'email')).rejects.toThrow('No pudimos enviar el link de efectivo.');
+      await expect(repository.sendAffiliateCashLink('p1', 'email')).rejects.toThrow('No pudimos enviar el link de efectivo.');
+    });
+  });
+
   describe('releaseStuckActivation (admin recovery of a stale claim)', () => {
     beforeEach(() => {
       vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: 'jwt-1' } } } as any);

@@ -489,6 +489,39 @@ export class AdhesionRepository {
     return { paymentUrl: result.paymentUrl };
   }
 
+  private async postCashLink(path: string, channel: 'whatsapp' | 'email' | 'copy'): Promise<{ url?: string }> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session?.access_token || ''}`,
+      },
+      body: JSON.stringify({ channel }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'No pudimos enviar el link de efectivo.');
+    }
+    return { url: result.url };
+  }
+
+  /**
+   * Asesor / supervisor: envía (whatsapp | email) o devuelve (copy) el link a
+   * la pantalla de pagos para pagar en efectivo (Rapipago / Pago Fácil).
+   * Lanza con el mensaje del servidor si falla.
+   */
+  async sendAdvisorCashLink(profileId: string, channel: 'whatsapp' | 'email' | 'copy'): Promise<{ url?: string }> {
+    return this.postCashLink(`/api/advisor/affiliates/${encodeURIComponent(profileId)}/send-cash-link`, channel);
+  }
+
+  /**
+   * Admin: igual que sendAdvisorCashLink, para cualquier afiliado.
+   */
+  async sendAffiliateCashLink(profileId: string, channel: 'whatsapp' | 'email' | 'copy'): Promise<{ url?: string }> {
+    return this.postCashLink(`/api/affiliates/${encodeURIComponent(profileId)}/send-cash-link`, channel);
+  }
+
   /**
    * Rechaza una solicitud de adhesión cambiándole el estado
    */
