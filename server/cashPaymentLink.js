@@ -14,7 +14,8 @@ import { normalizeArgentinePhone } from './whatsapp.js';
 import { deliverEmail, deliverWhatsApp, escapeHtml } from './cashTicketDelivery.js';
 
 const CHANNELS = ['whatsapp', 'email', 'copy'];
-const PAYMENTS_ROUTE = '/payments';
+// The app uses HashRouter: a path like /payments never reaches the router, so the link must carry the hash.
+const PAYMENTS_ROUTE = '/#/payments';
 const INSTRUCTION = 'Ingresá, elegí la sucursal y mostrá el código en ventanilla';
 const fail = (status, error) => ({ status, body: { ok: false, error } });
 const INTERNAL_ERROR = 'Error interno del servidor.';
