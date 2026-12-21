@@ -16,7 +16,11 @@ INSERT INTO service_rpcs VALUES
   ('public.claim_subscription_enrollment(uuid)'),
   ('public.finalize_subscription_enrollment(uuid,text,numeric)'),
   ('public.release_subscription_reservation(uuid)'),
-  ('public.issue_debito_period_invoice(text,timestamptz)');
+  ('public.issue_debito_period_invoice(text,timestamptz)'),
+  ('public.claim_cash_payment_attempt(uuid,uuid,text,numeric,timestamptz)'),
+  ('public.record_cash_payment_ticket(uuid,text,text,text)'),
+  ('public.release_cash_payment_attempt(uuid)'),
+  ('public.sync_cash_payment_attempt_status(text,text)');
 
 SELECT ok(NOT has_function_privilege('anon', sig::regprocedure, 'EXECUTE'), sig || ': anon has no EXECUTE')
   FROM service_rpcs;
