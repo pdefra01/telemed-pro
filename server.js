@@ -42,6 +42,7 @@ import { livekitTokenHandler } from './server/livekitToken.js';
 import { sendAffiliatePaymentLink } from './server/affiliatePaymentLink.js';
 import { sendAdvisorPaymentLink } from './server/advisorPaymentLink.js';
 import { sendCashPaymentLink } from './server/cashPaymentLink.js';
+import { sendCashLinksForPeriod } from './server/cashLinkCampaign.js';
 import { sendPaymentReceiptEmail } from './server/paymentReceipt.js';
 import { applyProfileAccess } from './server/profileAccess.js';
 import { buildRequireAdmin } from './server/auth.js';
@@ -494,6 +495,19 @@ app.post('/api/affiliates/:id/send-cash-link', requireAuth, requireAdmin, async 
     callerRole: 'admin',
     profileId: req.params.id,
     channel: req.body?.channel,
+  });
+  return res.status(status).json(body);
+});
+
+/**
+ * POST /api/admin/billing/send-cash-links  (requireAdmin)
+ * Monthly cycle: sends the cash payment link for the period to affiliates with an
+ * issued invoice and no active automatic debit; once per invoice. Body: { period, dryRun }.
+ */
+app.post('/api/admin/billing/send-cash-links', requireAuth, requireAdmin, async (req, res) => {
+  const { status, body } = await sendCashLinksForPeriod(cashLinkCtx(), {
+    period: req.body?.period,
+    dryRun: req.body?.dryRun === true,
   });
   return res.status(status).json(body);
 });
