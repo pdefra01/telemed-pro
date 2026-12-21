@@ -104,6 +104,17 @@ async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, exter
   }
   if (recorded.error || recorded.data?.updated === false) {
     console.error(`[${logTag}] record_cash_payment_ticket failed:`, recorded.error?.message ?? 'not updated');
+    // The ticket already exists at MP and can still be paid in cash. Cancel it
+    // (best effort) before releasing the slot: a retry gets a new idempotency
+    // key and would otherwise leave two payable tickets for one debt.
+    try {
+      await mpFetch(`/v1/payments/${ticket.mpPaymentId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'cancelled' }),
+      });
+    } catch (err) {
+      console.error(`[${logTag}] cancelling orphan MP ticket ${ticket.mpPaymentId} failed:`, err?.message);
+    }
     await release();
     return fail(502, MP_ERROR);
   }

@@ -184,6 +184,43 @@ describe('createInvoiceCashTicket', () => {
     expect(rpcNames(db)).toContain('release_cash_payment_attempt');
   });
 
+  it('record failure: cancels the live MP ticket so a retry cannot leave two payable tickets for one debt', async () => {
+    const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved, record_cash_payment_ticket: { data: null, error: { message: 'db down' } } } });
+    const mp = vi.fn().mockResolvedValueOnce(mpTicket).mockResolvedValue({ id: 777, status: 'cancelled' });
+    const r = await createInvoiceCashTicket(ctxOf(db, mp), { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(502);
+    expect(mp).toHaveBeenCalledTimes(2);
+    const [path, init] = mp.mock.calls[1];
+    expect(path).toBe('/v1/payments/777');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ status: 'cancelled' });
+    expect(rpcNames(db)).toContain('release_cash_payment_attempt');
+  });
+
+  it('record not updated (updated=false): also cancels the live MP ticket', async () => {
+    const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved, record_cash_payment_ticket: { data: { updated: false }, error: null } } });
+    const mp = vi.fn().mockResolvedValueOnce(mpTicket).mockResolvedValue({ id: 777, status: 'cancelled' });
+    const r = await createInvoiceCashTicket(ctxOf(db, mp), { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(502);
+    expect(mp.mock.calls[1][0]).toBe('/v1/payments/777');
+  });
+
+  it('record failure: a failing MP cancel never changes the 502 and the attempt is still released', async () => {
+    const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved, record_cash_payment_ticket: { data: null, error: { message: 'db down' } } } });
+    const mp = vi.fn().mockResolvedValueOnce(mpTicket).mockRejectedValue(new Error('MP cancel down'));
+    const r = await createInvoiceCashTicket(ctxOf(db, mp), { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(502);
+    expect(rpcNames(db)).toContain('release_cash_payment_attempt');
+  });
+
+  it('MP ticket creation failure: there is nothing to cancel, no second MP call', async () => {
+    const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved } });
+    const mp = vi.fn().mockRejectedValue(new Error('MP down'));
+    const r = await createInvoiceCashTicket(ctxOf(db, mp), { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(502);
+    expect(mp).toHaveBeenCalledTimes(1);
+  });
+
   it('record failure: releases (best effort, even if release throws) and answers 502', async () => {
     const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved, record_cash_payment_ticket: { data: null, error: { message: 'db down' } } } });
     const orig = db.rpc.getMockImplementation();
