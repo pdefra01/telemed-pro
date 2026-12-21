@@ -6,9 +6,47 @@ import { planRepository } from '../repositories/PlanRepository';
 import { accountMovementRepository } from '../repositories/AccountMovementRepository';
 import { billingEngine } from './BillingEngine';
 import { calculateElapsedMonths, classifyBillingPeriod } from './CoverageWindowBilling';
+import { supabase } from './supabase';
 import { Invoice } from '../types';
 
+export interface CashLinksSummary {
+  ok: true;
+  period: string;
+  dryRun: boolean;
+  total: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+  already_notified: number;
+  excluded_active_debit: number;
+  truncated: boolean;
+}
+
 export class BillingService {
+  /**
+   * Admin: sends the cash payment link (Rapipago / Pago Fácil) for the
+   * period's issued invoices to affiliates without active automatic debit.
+   * The server is idempotent per invoice. Throws the server's message on failure.
+   *
+   * @param period Formato 'YYYY-MM'
+   */
+  async sendCashLinksForPeriod(period: string, options: { dryRun?: boolean } = {}): Promise<CashLinksSummary> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch('/api/admin/billing/send-cash-links', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session?.access_token || ''}`,
+      },
+      body: JSON.stringify({ period, dryRun: options.dryRun ?? false }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'No pudimos enviar los links de efectivo.');
+    }
+    return result as CashLinksSummary;
+  }
+
   /**
    * Ejecuta el ciclo de facturación mensual.
    *

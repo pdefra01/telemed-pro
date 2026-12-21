@@ -103,6 +103,8 @@ const OCCBilling: React.FC = () => {
   const [failedDebits, setFailedDebits] = useState<PaymentSubscription[]>([]);
   const [unreconciledCount, setUnreconciledCount] = useState(0);
   const [isReconciling, setIsReconciling] = useState(false);
+  // S4: the cash link send after the monthly cycle is on by default; the admin can opt out.
+  const [sendCashLinksAfterCycle, setSendCashLinksAfterCycle] = useState(true);
 
   // P&L States
   const [plPeriod, setPlPeriod] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
@@ -232,6 +234,24 @@ const OCCBilling: React.FC = () => {
       } catch (sweepError) {
         console.error("Error al conciliar pagos diferidos tras el ciclo", sweepError);
         message += '\n\nNo se pudo ejecutar la conciliación de pagos automáticamente después del ciclo. Usá el botón "Conciliar Pagos" manualmente.';
+      }
+
+      // Cash payment links (S2, S4): only after the cycle succeeded. This step
+      // is isolated: its failure never changes the cycle's own result. The
+      // server is idempotent per invoice (S8), so a repeated run only reports counts.
+      if (sendCashLinksAfterCycle) {
+        try {
+          const cash = await billingService.sendCashLinksForPeriod(period);
+          message += `
+
+Links de efectivo: ${cash.sent} enviados, ${cash.skipped} sin contacto, ${cash.failed} con error, ${cash.already_notified} ya notificados`;
+        } catch (cashError) {
+          console.error("Error al enviar los links de efectivo tras el ciclo", cashError);
+          const reason = cashError instanceof Error && cashError.message ? cashError.message : 'No pudimos enviar los links de efectivo.';
+          message += `
+
+Atención: el ciclo se completó, pero no se pudieron enviar los links de efectivo. ${reason}`;
+        }
       }
 
       alert(message);
@@ -395,6 +415,16 @@ const OCCBilling: React.FC = () => {
                 <span>Sin pagos pendientes de conciliar</span>
               </div>
             )}
+            <div className="flex justify-end">
+              <label className="flex items-center space-x-2 text-sm text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendCashLinksAfterCycle}
+                  onChange={(e) => setSendCashLinksAfterCycle(e.target.checked)}
+                />
+                <span>Enviar link de pago en efectivo (Rapipago / Pago Fácil) a los afiliados sin débito automático</span>
+              </label>
+            </div>
             <div className="flex justify-end space-x-4">
               <button
                 onClick={handleReconcileDeferred}

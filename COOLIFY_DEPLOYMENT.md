@@ -180,6 +180,8 @@ Los tickets se generan desde el servidor con la API de Pagos de Mercado Pago (mi
 
 Orden: primero la migración y después la app (los endpoints `/api/payments/cash-ticket` y `/api/adhesion/cash-ticket` usan la tabla nueva).
 
+**Envío del link de efectivo** (botón de asesores/administradores y envío automático del ciclo mensual): hay una **migración nueva**, `supabase/migrations/20261126010000_cash_link_notifications.sql` (tabla `cash_link_notifications` y funciones `claim_cash_link_notification` / `finish_cash_link_notification`), que **debe aplicarse a producción antes de redeployar la app** (`npx supabase db push --linked --dry-run`, confirmar que solo esa migración está pendiente y después `--yes`). Los endpoints `/api/advisor/affiliates/:id/send-cash-link`, `/api/affiliates/:id/send-cash-link` y `/api/admin/billing/send-cash-links` usan esa tabla. No hay variables nuevas (se reutilizan el SMTP y WAHA) ni cambios en edge functions.
+
 ---
 
 ## 🤖 5. Bot de WhatsApp (número de Medinex)
