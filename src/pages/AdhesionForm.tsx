@@ -6,6 +6,7 @@ import {
   MessageCircle, Copy, Mail, AlertCircle, Camera
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import { CashTicketCard, type CashTicket } from '../components/CashTicketCard';
 import { adhesionRepository, AdhesionRequest, DNI_PHOTOS_REQUIRED_MESSAGE, type ActivationResult } from '../repositories/AdhesionRepository';
 import { producerRepository } from '../repositories/ProducerRepository';
 import { planRepository } from '../repositories/PlanRepository';
@@ -278,6 +279,8 @@ export const AdhesionForm: React.FC = () => {
     plan.kind === 'individual' ? 'monthly' : plan.familiarOption === 'standard' ? plan.standardMethod : plan.familiarOption;
   const isAutoDebit = plan.kind === 'familiar' && AUTO_DEBIT_METHODS.includes(submittedPaymentMethod);
   const usesCheckoutPayment = plan.kind === 'familiar' && CHECKOUT_METHODS.includes(submittedPaymentMethod);
+  // Rapipago pays the first period with a server-side cash ticket instead of Checkout Pro.
+  const usesCashTicket = usesCheckoutPayment && submittedPaymentMethod === 'rapipago';
 
   const standardMethodLabel = (value: string) => STANDARD_METHODS.find(m => m.value === value)?.label ?? value;
 
@@ -359,6 +362,7 @@ export const AdhesionForm: React.FC = () => {
   // MP Preapproval link for debit subscriptions
   const [mpInitPoint, setMpInitPoint] = useState<string | null>(null);
   const [mpError, setMpError] = useState<string | null>(null);
+  const [cashTicket, setCashTicket] = useState<CashTicket | null>(null);
   const [adhesionCreated, setAdhesionCreated] = useState(false);
   const createdAdhesionId = useRef<string | null>(null);
   const mpInFlight = useRef(false);
@@ -698,6 +702,22 @@ export const AdhesionForm: React.FC = () => {
     setIsLoading(true);
     setMpError(null);
     try {
+      if (usesCashTicket) {
+        const cashRes = await fetch('/api/adhesion/cash-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adhesionRequestId, paymentMethodId: 'rapipago' })
+        });
+        const cashResult = await cashRes.json().catch(() => ({ ok: false }));
+        if (!cashRes.ok || !cashResult.ok || !cashResult.ticket) {
+          throw new Error(cashResult?.error || 'cash-ticket-failed');
+        }
+        setCashTicket(cashResult.ticket);
+        setStep(6);
+        toast("Solicitud de adhesión enviada con éxito!", "success");
+        requestActivation(adhesionRequestId);
+        return;
+      }
       const endpoint = usesCheckoutPayment ? '/api/adhesion/checkout-preference' : '/api/adhesion/preapproval';
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -714,7 +734,9 @@ export const AdhesionForm: React.FC = () => {
       requestActivation(adhesionRequestId);
     } catch (mpError) {
       console.warn('[AdhesionForm] No se pudo crear el pago en Mercado Pago.', mpError);
-      setMpError('No pudimos generar tu pago en Mercado Pago. Tu solicitud ya fue guardada: reintentá para obtener el enlace de pago.');
+      setMpError(usesCashTicket
+        ? 'No pudimos generar tu código de pago en efectivo. Tu solicitud ya fue guardada: reintentá para obtenerlo.'
+        : 'No pudimos generar tu pago en Mercado Pago. Tu solicitud ya fue guardada: reintentá para obtener el enlace de pago.');
     } finally {
       mpInFlight.current = false;
       setIsLoading(false);
@@ -1800,10 +1822,20 @@ export const AdhesionForm: React.FC = () => {
             </div>
 
             <p className="text-slate-300 text-sm leading-relaxed mb-6 max-w-md mx-auto">
-              {isAccountActive
-                ? 'Para mantener tu cobertura, completá el pago en Mercado Pago.'
-                : 'Tu afiliación se completa una vez que realices el pago en Mercado Pago.'}
+              {cashTicket
+                ? (isAccountActive
+                  ? 'Para mantener tu cobertura, pagá en efectivo con el código de abajo.'
+                  : 'Tu afiliación se completa una vez que pagues en efectivo con el código de abajo.')
+                : (isAccountActive
+                  ? 'Para mantener tu cobertura, completá el pago en Mercado Pago.'
+                  : 'Tu afiliación se completa una vez que realices el pago en Mercado Pago.')}
             </p>
+
+            {cashTicket && (
+              <div className="mb-8">
+                <CashTicketCard ticket={cashTicket} amount={standardFamiliarPlan?.monthlyCost ?? null} />
+              </div>
+            )}
 
             {mpInitPoint && (
               <div className="mb-8">

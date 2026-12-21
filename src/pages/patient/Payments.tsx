@@ -8,6 +8,7 @@ import { accountMovementRepository, AccountMovement } from '../../repositories/A
 import { invoiceRepository } from '../../repositories/InvoiceRepository';
 import { notificationRepository } from '../../repositories/NotificationRepository';
 import { PdfService } from '../../services/PdfService';
+import { CashTicketCard, CashTicket, CashPaymentMethodId } from '../../components/CashTicketCard';
 
 interface PaymentsProps {
     user: Patient;
@@ -41,6 +42,8 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
     const [isLoading, setIsLoading] = useState(true);
     const [isPaying, setIsPaying] = useState(false);
     const [hasLoadError, setHasLoadError] = useState(false);
+    const [cashTicket, setCashTicket] = useState<CashTicket | null>(null);
+    const [cashLoadingMethod, setCashLoadingMethod] = useState<CashPaymentMethodId | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -146,6 +149,43 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
         }
     };
 
+    // Cash ticket (Rapipago / Pago Fácil). The server re-serves the same stored
+    // ticket for an invoice, so pressing this again (even after a reload) shows
+    // the same ticket; nothing is persisted client-side.
+    const handleCashPay = async (paymentMethodId: CashPaymentMethodId) => {
+        if (!pendingInvoice) {
+            toast('No encontramos una factura pendiente para regularizar. Contactá a soporte.', 'error');
+            return;
+        }
+
+        setCashLoadingMethod(paymentMethodId);
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const token = session?.access_token || '';
+
+            const res = await fetch('/api/payments/cash-ticket', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ invoiceId: pendingInvoice.id, paymentMethodId }),
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.ticket) {
+                throw new Error(data?.error || 'No se pudo generar el comprobante de pago en efectivo.');
+            }
+
+            setCashTicket(data.ticket);
+        } catch (error: any) {
+            console.error('Error al generar el pago en efectivo:', error);
+            toast(error.message || 'Error al generar el pago en efectivo. Intentá nuevamente.', 'error');
+        } finally {
+            setCashLoadingMethod(null);
+        }
+    };
+
     return (
         <div className="min-h-screen bg-slate-950 text-slate-200 p-4 sm:p-6 md:p-8 space-y-8 rounded-[2rem] md:rounded-[2.5rem] border border-white/10 relative overflow-hidden shadow-3xl animate-in fade-in duration-700 pb-20">
             {/* Background Decorations */}
@@ -238,6 +278,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                         <p className="text-red-400 font-bold mb-1">No pudimos cargar tu información de pagos. Intentá de nuevo en unos minutos.</p>
                     </div>
                 ) : hasPendingBalance ? (
+                    <>
                     <div className="group relative bg-orange-500/10 backdrop-blur-xl border border-orange-500/20 rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 flex flex-col lg:flex-row items-center justify-between gap-6 sm:gap-8 shadow-2xl transition-all duration-500 hover:bg-orange-500/[0.15] w-full">
                         <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 text-center sm:text-left w-full lg:w-auto">
                             <div className="p-4 sm:p-5 bg-orange-500 text-white rounded-[1.2rem] sm:rounded-[1.5rem] shadow-xl shadow-orange-500/20 animate-pulse flex-shrink-0">
@@ -265,6 +306,33 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                             </Button>
                         </div>
                     </div>
+
+                    <div className="bg-white/5 border border-white/10 rounded-[2rem] p-5 sm:p-8 space-y-4 w-full">
+                        <p className="text-white font-bold text-base sm:text-lg">Pagar en efectivo (Rapipago / Pago Fácil)</p>
+                        <p className="text-slate-400 text-sm">Generá un código y pagalo en cualquier sucursal mostrando tu celular.</p>
+                        <div className="flex flex-col sm:flex-row gap-3">
+                            <Button
+                                variant="secondary"
+                                onClick={() => handleCashPay('rapipago')}
+                                isLoading={cashLoadingMethod === 'rapipago'}
+                                disabled={!pendingInvoice || cashLoadingMethod !== null}
+                            >
+                                Rapipago
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() => handleCashPay('pagofacil')}
+                                isLoading={cashLoadingMethod === 'pagofacil'}
+                                disabled={!pendingInvoice || cashLoadingMethod !== null}
+                            >
+                                Pago Fácil
+                            </Button>
+                        </div>
+                        {cashTicket && (
+                            <CashTicketCard ticket={cashTicket} amount={pendingInvoice?.totalAmount ?? null} />
+                        )}
+                    </div>
+                    </>
                 ) : (
                     <div className="bg-emerald-500/5 backdrop-blur-xl border border-emerald-500/20 rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 shadow-xl text-center sm:text-left w-full">
                         <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center text-emerald-500 flex-shrink-0">

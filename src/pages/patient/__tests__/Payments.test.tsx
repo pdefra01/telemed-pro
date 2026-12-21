@@ -272,4 +272,101 @@ describe('Patient Payments Screen (de-mocked)', () => {
     expect(screen.queryByText('Sin movimientos registrados todavía')).toBeNull();
     expect(screen.getByText(/No pudimos cargar tu historial de transacciones/i)).toBeDefined();
   });
+
+  describe('cash payment (Rapipago / Pago Fácil)', () => {
+    const cashTicket = {
+      paymentMethodId: 'rapipago',
+      ticketUrl: 'https://www.mercadopago.com.ar/payments/555/ticket?hash=zz',
+      reference: '8009998887776',
+      expiresAt: '2026-08-10T15:00:00.000-03:00',
+      status: 'pending',
+    };
+
+    const renderPending = async () => {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(50000);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue([]);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue([makeInvoice({ id: 'inv-cash', status: 'issued' })]);
+      render(<Payments user={MOCK_PATIENT} />);
+      await screen.findByText('Regularizar Ahora');
+    };
+
+    it('offers the cash option next to the Mercado Pago button', async () => {
+      await renderPending();
+
+      expect(screen.getByText('Regularizar Ahora')).toBeDefined();
+      expect(screen.getByText(/Pagar en efectivo \(Rapipago \/ Pago Fácil\)/)).toBeDefined();
+      expect(screen.getByRole('button', { name: /^Rapipago$/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /^Pago Fácil$/ })).toBeDefined();
+    });
+
+    it('requests the ticket with the Bearer token and the chosen method, then renders the ticket card without redirecting', async () => {
+      vi.mocked(global.fetch).mockResolvedValue({
+        ok: true,
+        json: async () => ({ ok: true, ticket: cashTicket }),
+      } as any);
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
+
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },
+          body: JSON.stringify({ invoiceId: 'inv-cash', paymentMethodId: 'rapipago' }),
+        });
+      });
+      expect(await screen.findByText('8009998887776')).toBeDefined();
+      expect(screen.getByText(/Vence el 10\/8\/2026\. Pagá en cualquier sucursal/)).toBeDefined();
+      expect(screen.getByText('Mostrá este código en la ventanilla de Rapipago')).toBeDefined();
+      const link = screen.getByRole('link', { name: /Abrir comprobante/i });
+      expect(link.getAttribute('href')).toBe(cashTicket.ticketUrl);
+      expect(window.location.href).toBe('');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends pagofacil when Pago Fácil is chosen', async () => {
+      vi.mocked(global.fetch).mockResolvedValue({
+        ok: true,
+        json: async () => ({ ok: true, ticket: { ...cashTicket, paymentMethodId: 'pagofacil' } }),
+      } as any);
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Pago Fácil$/ }));
+
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith('/api/payments/cash-ticket', expect.objectContaining({
+          body: JSON.stringify({ invoiceId: 'inv-cash', paymentMethodId: 'pagofacil' }),
+        }));
+      });
+      expect(await screen.findByText('Mostrá este código en la ventanilla de Pago Fácil')).toBeDefined();
+    });
+
+    it('shows the server message in an error toast, no ticket and no redirect (409)', async () => {
+      vi.mocked(global.fetch).mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ error: 'Tu pago está en proceso, reintentá en unos segundos.' }),
+      } as any);
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
+
+      await waitFor(() => {
+        expect(mockToast).toHaveBeenCalledWith('Tu pago está en proceso, reintentá en unos segundos.', 'error');
+      });
+      expect(screen.queryByRole('link', { name: /Abrir comprobante/i })).toBeNull();
+      expect(window.location.href).toBe('');
+    });
+
+    it('does not call checkout-preference when paying in cash', async () => {
+      vi.mocked(global.fetch).mockResolvedValue({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) } as any);
+      await renderPending();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Rapipago$/ }));
+      await screen.findByText('8009998887776');
+
+      const urls = vi.mocked(global.fetch).mock.calls.map(c => c[0]);
+      expect(urls).not.toContain('/api/payments/checkout-preference');
+    });
+  });
 });

@@ -434,7 +434,7 @@ describe('AdhesionForm - CUIL field and duplicate-rejection handling', () => {
       expect(payload.payment_method).toBe('prepaid_12');
     });
 
-    it.each(['transfer', 'cash', 'rapipago', 'link'])('Familiar manual method %s creates an MP checkout preference, not a preapproval', async (method) => {
+    it.each(['transfer', 'cash', 'link'])('Familiar manual method %s creates an MP checkout preference, not a preapproval', async (method) => {
       const { fetchSpy, payload } = await submitWith({ option: /Pago mensual/i, standardMethod: method });
 
       expect(payload.payment_method).toBe(method);
@@ -443,6 +443,61 @@ describe('AdhesionForm - CUIL field and duplicate-rejection handling', () => {
         body: JSON.stringify({ adhesionRequestId: 'adhesion-7' })
       }));
       expect(preapprovalCalls(fetchSpy)).toHaveLength(0);
+    });
+
+    describe('Rapipago cash ticket', () => {
+      const cashTicket = {
+        paymentMethodId: 'rapipago',
+        ticketUrl: 'https://www.mercadopago.com.ar/payments/777/ticket?hash=qq',
+        reference: '8001112223334',
+        expiresAt: '2026-08-10T15:00:00.000-03:00',
+        status: 'pending',
+      };
+
+      const submitRapipago = async (cashResponse: any) => {
+        vi.mocked(adhesionRepository.submitApplication).mockResolvedValueOnce({ id: 'adhesion-7' });
+        const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (url: any) => {
+          if (url === '/api/adhesion/cash-ticket') return cashResponse as Response;
+          return { ok: true, json: async () => ({ ok: true, initPoint: 'https://mp.test/init' }) } as Response;
+        });
+        const { container } = renderForm();
+        await advanceToSignatureStep({ option: /Pago mensual/i, standardMethod: 'rapipago' });
+        signAndSubmit(container);
+        await waitFor(() => expect(adhesionRepository.submitApplication).toHaveBeenCalled());
+        return fetchSpy;
+      };
+
+      it('calls /api/adhesion/cash-ticket with rapipago and shows the ticket card instead of the Mercado Pago link', async () => {
+        const fetchSpy = await submitRapipago({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) });
+
+        expect(await screen.findByText('8001112223334')).toBeInTheDocument();
+        expect(fetchSpy).toHaveBeenCalledWith('/api/adhesion/cash-ticket', expect.objectContaining({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adhesionRequestId: 'adhesion-7', paymentMethodId: 'rapipago' })
+        }));
+        expect(checkoutCalls(fetchSpy)).toHaveLength(0);
+        expect(preapprovalCalls(fetchSpy)).toHaveLength(0);
+        expect(screen.getByText(/¡Solicitud Enviada!/i)).toBeInTheDocument();
+        expect(screen.getByText(/Vence el 10\/8\/2026\. Pagá en cualquier sucursal/)).toBeInTheDocument();
+        expect(screen.getByText('Mostrá este código en la ventanilla de Rapipago')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Abrir comprobante/i })).toHaveAttribute('href', cashTicket.ticketUrl);
+        expect(screen.queryByRole('link', { name: /Ir a pagar con Mercado Pago/i })).toBeNull();
+      });
+
+      it('stays on the payment step with a retry when the ticket request fails, retrying only the cash call', async () => {
+        const fetchSpy = await submitRapipago({ ok: false, json: async () => ({ ok: false, error: 'boom' }) });
+
+        const retry = await screen.findByRole('button', { name: /Reintentar/i });
+        expect(screen.queryByText(/¡Solicitud Enviada!/i)).toBeNull();
+
+        fetchSpy.mockImplementation(async () => ({ ok: true, json: async () => ({ ok: true, ticket: cashTicket }) } as Response));
+        fireEvent.click(retry);
+
+        expect(await screen.findByText('8001112223334')).toBeInTheDocument();
+        expect(adhesionRepository.submitApplication).toHaveBeenCalledTimes(1);
+        expect(checkoutCalls(fetchSpy)).toHaveLength(0);
+      });
     });
 
     it('Familiar QR auto debit is an auto-debit method and creates the MP preapproval', async () => {
