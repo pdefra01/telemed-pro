@@ -24,7 +24,7 @@ function payerEmailOf(request) {
  * Shared claim -> (re-serve | create at MP -> record | release) flow.
  * `target` is { invoiceId } or { adhesionRequestId }.
  */
-async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, externalReference, payerEmail, description, logTag }) {
+async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, externalReference, payerEmail, description, logTag, resolveRecipient }) {
   const { supabaseAdmin, mpFetch, publicAppUrl } = ctx;
 
   const expiresAt = cashTicketExpiry();
@@ -119,17 +119,37 @@ async function claimAndIssueTicket(ctx, { target, paymentMethodId, amount, exter
     return fail(502, MP_ERROR);
   }
 
-  return {
-    status: 200,
-    body: ticketBody({
-      paymentMethodId,
-      ticketUrl: ticket.ticketUrl,
-      reference: ticket.reference,
-      expiresAt: (claim.expires_at ? new Date(claim.expires_at) : expiresAt).toISOString(),
-      status: ticket.status ?? 'pending',
-    }),
+  const issued = {
+    paymentMethodId,
+    ticketUrl: ticket.ticketUrl,
+    reference: ticket.reference,
+    expiresAt: (claim.expires_at ? new Date(claim.expires_at) : expiresAt).toISOString(),
+    status: ticket.status ?? 'pending',
   };
+  const body = ticketBody(issued);
+  const delivery = await deliverNewTicket(ctx, { resolveRecipient, ticket: issued, amount, logTag });
+  if (delivery) body.delivery = delivery;
+  return { status: 200, body };
 }
+
+/**
+ * Best-effort delivery of a NEW ticket (never the re-serve path). The ticket is
+ * already stored, so nothing here may throw or change the response status.
+ * Returns undefined when no sender is wired (body stays exactly as before).
+ */
+async function deliverNewTicket(ctx, { resolveRecipient, ticket, amount, logTag }) {
+  if (typeof ctx.sendCashTicket !== 'function') return undefined;
+  try {
+    const recipient = await resolveRecipient();
+    const result = await ctx.sendCashTicket({ recipient, ticket, amount });
+    return { email: result?.email ?? 'failed', whatsapp: result?.whatsapp ?? 'failed' };
+  } catch (err) {
+    console.error(`[${logTag}] cash ticket delivery failed:`, err?.message);
+    return { email: 'failed', whatsapp: 'failed' };
+  }
+}
+
+const joinName = (first, last) => [first, last].filter(Boolean).join(' ').trim();
 
 /**
  * Cash ticket for the caller's OWN monthly invoice (mirrors
@@ -166,6 +186,24 @@ export async function createInvoiceCashTicket(ctx, { user, invoiceId, paymentMet
       payerEmail: user.email,
       description: `Medinex - Cuota ${invoice.period}`,
       logTag: 'payments/cash-ticket',
+      resolveRecipient: async () => {
+        let profile = null;
+        try {
+          const { data } = await supabaseAdmin
+            .from('profiles')
+            .select('email, phone, first_name, last_name, full_name')
+            .eq('id', invoice.entity_id)
+            .maybeSingle();
+          profile = data;
+        } catch (err) {
+          console.error('[payments/cash-ticket] profile lookup for delivery failed:', err?.message);
+        }
+        return {
+          email: profile?.email || user?.email || null,
+          phone: profile?.phone || null,
+          fullName: joinName(profile?.first_name, profile?.last_name) || profile?.full_name || null,
+        };
+      },
     });
   } catch (err) {
     console.error('[payments/cash-ticket] Unexpected error:', err?.message);
@@ -188,7 +226,7 @@ export async function createAdhesionCashTicket(ctx, { adhesionRequestId, payment
   try {
     const { data: request, error: fetchError } = await supabaseAdmin
       .from('adhesion_requests')
-      .select('titular_email, titular_dni, plan_type, payment_method, payment_status')
+      .select('titular_email, titular_phone, titular_first_name, titular_last_name, titular_name, titular_dni, plan_type, payment_method, payment_status')
       .eq('id', adhesionRequestId)
       .single();
     if (fetchError || !request) {
@@ -217,6 +255,11 @@ export async function createAdhesionCashTicket(ctx, { adhesionRequestId, payment
       payerEmail: payerEmailOf(request),
       description: `Medinex - ${plan.name} - Primer pago`,
       logTag: 'adhesion/cash-ticket',
+      resolveRecipient: async () => ({
+        email: request.titular_email?.trim() || null,
+        phone: request.titular_phone || null,
+        fullName: joinName(request.titular_first_name, request.titular_last_name) || request.titular_name || null,
+      }),
     });
   } catch (err) {
     console.error('[adhesion/cash-ticket] Unexpected error:', err?.message);

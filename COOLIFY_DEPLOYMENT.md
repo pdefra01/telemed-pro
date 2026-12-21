@@ -171,6 +171,15 @@ npx supabase functions deploy finalize-consultation
 
 No requiere migraciones. Orden sugerido: desplegar las dos funciones y después la app en Coolify (el botón **Nueva receta** llama a `issue-prescription`).
 
+### Tickets de pago en efectivo (Rapipago / Pago Fácil)
+
+Los tickets se generan desde el servidor con la API de Pagos de Mercado Pago (mismo `MERCADOPAGO_ACCESS_TOKEN` y webhook `/api/webhooks/mercadopago` de siempre; no hay variables nuevas). El envío por correo y WhatsApp reutiliza el SMTP y el gateway WAHA ya configurados.
+
+1. **Migración**: aplicar `supabase/migrations/20261125010000_cash_payment_attempts.sql` a producción (`npx supabase db push --linked --dry-run` y después `--yes`).
+2. **App**: Redeploy en Coolify. No hay cambios en edge functions.
+
+Orden: primero la migración y después la app (los endpoints `/api/payments/cash-ticket` y `/api/adhesion/cash-ticket` usan la tabla nueva).
+
 ---
 
 ## 🤖 5. Bot de WhatsApp (número de Medinex)
