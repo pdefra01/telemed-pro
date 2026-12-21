@@ -14,10 +14,10 @@ Hybrid: Checkout Pro stays for other methods; cash tickets are created server-si
 ## Tasks
 - [x] T1 (S2,S4,S6,S7) migration: attempts table + RPC to claim/reuse open attempt per invoice and per adhesion request. Route: inline, test-first (pgTAP). Risk: item 1. Commit: bc55a73
 - [x] T2 (S2,S4) server: MP Payments API client for ticket creation (idempotency key, 3-day expiry, extract `external_resource_url`/reference). Route: inline, test-first (vitest). Commit: 549aa03
-- [ ] T3 (S1,S2,S3,S6) server endpoints: affiliate invoice cash ticket + adhesion cash ticket, ownership re-check, reuse open attempt, webhook updates attempt status. Route: inline, test-first. Commit: -
-- [ ] T4 (S1,S5) app UI: Payments.tsx cash option + ticket screen (link, reference, expiry) reopenable; AdhesionForm cash path. Route: inline, test-first. Commit: -
-- [ ] T5 (S5) mail + WhatsApp delivery of the ticket, reusing payment_link_dispatches. Route: inline, test-first. Commit: -
-- [ ] T6 (S1-S7) docs (MANUAL_DE_USUARIO, PRD), full vitest run, differential check of Checkout Pro paths. Route: inline. Commit: -
+- [x] T3 (S1,S2,S3,S6) server endpoints: affiliate invoice cash ticket + adhesion cash ticket, ownership re-check, reuse open attempt, webhook updates attempt status. Route: inline, test-first. Commit: 395cb1b
+- [x] T4 (S1,S5) app UI: Payments.tsx cash option + ticket screen (link, reference, expiry) reopenable; AdhesionForm cash path. Route: inline, test-first. Commit: 51f2a50
+- [x] T5 (S5) mail + WhatsApp delivery of the ticket, reusing payment_link_dispatches. Route: inline, test-first. Commit: fb1d2af
+- [x] T6 (S1-S7) docs (MANUAL_DE_USUARIO, PRD), full vitest run, differential check of Checkout Pro paths. Route: inline. Commit: d0464d8
 
 ## Open verification (not blocking design)
 - Physical test: cashier accepts the ticket shown on the phone.
