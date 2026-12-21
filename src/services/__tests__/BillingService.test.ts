@@ -7,6 +7,10 @@ import { taxRepository } from '../../repositories/TaxRepository';
 import { planRepository } from '../../repositories/PlanRepository';
 import { accountMovementRepository } from '../../repositories/AccountMovementRepository';
 
+vi.mock('../supabase', () => ({
+  supabase: { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'tok-1' } } }) } },
+}));
+
 vi.mock('../../repositories/AffiliateRepository', () => ({
   affiliateRepository: {
     getAllAffiliates: vi.fn(),
@@ -284,5 +288,52 @@ describe('BillingService.reconcileInvoice', () => {
     vi.mocked(invoiceRepository.getById).mockResolvedValue(null);
 
     await expect(billingService.reconcileInvoice('missing')).rejects.toThrow('Factura no encontrada');
+  });
+});
+
+describe('BillingService.sendCashLinksForPeriod (cash-payment-link-send S2, S4, S8)', () => {
+  const summary = {
+    ok: true, period: '2026-05', dryRun: false, total: 10, sent: 6, skipped: 2,
+    failed: 1, already_notified: 1, excluded_active_debit: 3, truncated: false,
+  };
+  const mockFetch = vi.fn();
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+    vi.stubGlobal('fetch', mockFetch);
+  });
+
+  it('posts the period with the Bearer token and returns the server summary', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => summary });
+
+    const result = await billingService.sendCashLinksForPeriod('2026-05');
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('/api/admin/billing/send-cash-links');
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer tok-1');
+    expect(JSON.parse(init.body)).toEqual({ period: '2026-05', dryRun: false });
+    expect(result).toEqual(summary);
+  });
+
+  it('forwards dryRun', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ ...summary, dryRun: true }) });
+
+    await billingService.sendCashLinksForPeriod('2026-05', { dryRun: true });
+
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ period: '2026-05', dryRun: true });
+  });
+
+  it('throws the server Spanish error message on failure', async () => {
+    mockFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'Período inválido.' }) });
+
+    await expect(billingService.sendCashLinksForPeriod('x')).rejects.toThrow('Período inválido.');
+  });
+
+  it('throws a generic Spanish message when the server gives none', async () => {
+    mockFetch.mockResolvedValue({ ok: false, json: async () => { throw new Error('bad json'); } });
+
+    await expect(billingService.sendCashLinksForPeriod('2026-05')).rejects.toThrow('No pudimos enviar los links de efectivo.');
   });
 });
