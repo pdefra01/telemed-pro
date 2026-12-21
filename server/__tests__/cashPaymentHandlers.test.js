@@ -329,3 +329,108 @@ describe('createAdhesionCashTicket', () => {
     expect(db.rpc).toHaveBeenLastCalledWith('release_cash_payment_attempt', { p_attempt_id: 'att-1' });
   });
 });
+
+describe('ticket delivery (S5: mail + WhatsApp)', () => {
+  const okDelivery = { email: 'sent', whatsapp: 'sent' };
+  const existing = { data: { claim: 'existing', attempt_id: 'att-0', status: 'pending', payment_method_id: 'rapipago', ticket_url: 'https://mp/old', payment_method_reference_id: 'OLDREF', expires_at: EXPIRES }, error: null };
+  const baseTicket = { paymentMethodId: 'rapipago', ticketUrl: 'https://mp/ticket/777', reference: 'REF123', expiresAt: EXPIRES, status: 'pending' };
+  const profile = { id: 'user-1', email: 'p@x.com', phone: '1155551234', first_name: 'Ana', last_name: 'Paz', full_name: 'Ana Paz' };
+  const okRpc = { claim_cash_payment_attempt: reserved, record_cash_payment_ticket: recordOk };
+
+  function withProfile(db, row) {
+    const orig = db.from;
+    db.from = (table) => {
+      if (table !== 'profiles') return orig(table);
+      const b = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: row, error: null }) };
+      return b;
+    };
+    return db;
+  }
+  const mpOk = () => vi.fn().mockResolvedValue(mpTicket);
+
+  it('invoice reserved: delivers once to the profile email/phone with the ticket; adds delivery to the body', async () => {
+    const db = withProfile(createDb({ invoice, rpcResults: okRpc }), profile);
+    const sendCashTicket = vi.fn().mockResolvedValue(okDelivery);
+    const r = await createInvoiceCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    expect(r.body.ticket).toEqual(baseTicket);
+    expect(r.body.delivery).toEqual(okDelivery);
+    expect(sendCashTicket).toHaveBeenCalledTimes(1);
+    expect(sendCashTicket.mock.calls[0][0]).toEqual({
+      recipient: { email: 'p@x.com', phone: '1155551234', fullName: 'Ana Paz' },
+      ticket: baseTicket,
+      amount: 25000,
+    });
+  });
+
+  it('invoice: falls back to req.user.email when the profile has no email', async () => {
+    const db = withProfile(createDb({ invoice, rpcResults: okRpc }), { ...profile, email: null, phone: null });
+    const sendCashTicket = vi.fn().mockResolvedValue({ email: 'sent', whatsapp: 'skipped' });
+    await createInvoiceCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(sendCashTicket.mock.calls[0][0].recipient).toMatchObject({ email: 'u@x.com', phone: null });
+  });
+
+  it('adhesion reserved: delivers to titular_email / titular_phone with the plan amount', async () => {
+    const request = { titular_email: 'a@b.com', titular_phone: '1144443333', titular_first_name: 'Beto', titular_last_name: 'Gil', titular_dni: '123', plan_type: 'familiar', payment_method: 'rapipago', payment_status: 'pending' };
+    const db = createDb({ request, rpcResults: okRpc });
+    const sendCashTicket = vi.fn().mockResolvedValue(okDelivery);
+    const r = await createAdhesionCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { adhesionRequestId: 'adh-1', paymentMethodId: 'rapipago' });
+    expect(r.body.delivery).toEqual(okDelivery);
+    expect(sendCashTicket.mock.calls[0][0]).toEqual({
+      recipient: { email: 'a@b.com', phone: '1144443333', fullName: 'Beto Gil' },
+      ticket: baseTicket,
+      amount: 49999,
+    });
+  });
+
+  it('re-serve (existing): never delivers and adds no delivery field', async () => {
+    const sendCashTicket = vi.fn();
+    const db = withProfile(createDb({ invoice, rpcResults: { claim_cash_payment_attempt: existing } }), profile);
+    const r1 = await createInvoiceCashTicket({ ...ctxOf(db, vi.fn()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    const request = { titular_email: 'a@b.com', titular_phone: '1', titular_dni: '123', plan_type: 'familiar', payment_method: 'rapipago', payment_status: 'pending' };
+    const r2 = await createAdhesionCashTicket({ ...ctxOf(createDb({ request, rpcResults: { claim_cash_payment_attempt: existing } }), vi.fn()), sendCashTicket }, { adhesionRequestId: 'adh-1', paymentMethodId: 'rapipago' });
+    for (const r of [r1, r2]) {
+      expect(r.status).toBe(200);
+      expect(r.body).not.toHaveProperty('delivery');
+    }
+    expect(sendCashTicket).not.toHaveBeenCalled();
+  });
+
+  it('a throwing sender still answers 200 with the original fields (delivery reported failed)', async () => {
+    const db = withProfile(createDb({ invoice, rpcResults: okRpc }), profile);
+    const sendCashTicket = vi.fn().mockRejectedValue(new Error('boom'));
+    const r = await createInvoiceCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    expect(r.body.ticket).toEqual(baseTicket);
+    expect(r.body.delivery).toEqual({ email: 'failed', whatsapp: 'failed' });
+  });
+
+  it('a failed delivery result is passed through; the ticket body is untouched', async () => {
+    const db = withProfile(createDb({ invoice, rpcResults: okRpc }), profile);
+    const sendCashTicket = vi.fn().mockResolvedValue({ email: 'failed', whatsapp: 'skipped' });
+    const r = await createInvoiceCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(200);
+    expect(r.body.delivery).toEqual({ email: 'failed', whatsapp: 'skipped' });
+    expect(r.body.ticket).toEqual(baseTicket);
+  });
+
+  it('a failing profile lookup does not block the ticket (falls back to user email)', async () => {
+    const db = createDb({ invoice, rpcResults: okRpc });
+    const orig = db.from;
+    db.from = (t) => (t === 'profiles' ? { select() { throw new Error('db down'); } } : orig(t));
+    const sendCashTicket = vi.fn().mockResolvedValue({ email: 'sent', whatsapp: 'skipped' });
+    const r = await createInvoiceCashTicket({ ...ctxOf(db, mpOk()), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(200);
+    expect(sendCashTicket.mock.calls[0][0].recipient).toMatchObject({ email: 'u@x.com', phone: null });
+  });
+
+  it('delivery is not attempted when MP fails', async () => {
+    const sendCashTicket = vi.fn();
+    const db = createDb({ invoice, rpcResults: { claim_cash_payment_attempt: reserved } });
+    const r = await createInvoiceCashTicket({ ...ctxOf(db, vi.fn().mockRejectedValue(new Error('x'))), sendCashTicket }, { user, invoiceId: 'inv-1', paymentMethodId: 'rapipago' });
+    expect(r.status).toBe(502);
+    expect(sendCashTicket).not.toHaveBeenCalled();
+  });
+});

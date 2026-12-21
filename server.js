@@ -32,6 +32,7 @@ import { preapprovalTerms } from './server/pricing.js';
 import { computeAdvisorStats } from './server/advisorStats.js';
 import { createAdhesionPreapproval, createAdhesionCheckoutPreference } from './server/adhesionPayments.js';
 import { createInvoiceCashTicket, createAdhesionCashTicket } from './server/cashPaymentHandlers.js';
+import { sendCashTicketDelivery } from './server/cashTicketDelivery.js';
 import { sendAdhesionPaymentLink } from './server/adhesionPaymentLinkDelivery.js';
 import { normalize, checkDuplicatesHandler } from './server/adhesionChecks.js';
 import { updateAdhesionEmailHandler } from './server/adhesionEmail.js';
@@ -372,6 +373,10 @@ app.post('/api/adhesion/checkout-preference', async (req, res) => {
   return res.status(status).json(body);
 });
 
+// Best-effort cash ticket delivery (email + WhatsApp); reuses the shared transporter and WAHA client.
+const sendCashTicket = (params) =>
+  sendCashTicketDelivery({ createMailTransporter, fromAddress: FROM_ADDRESS, waha }, params);
+
 /**
  * POST /api/adhesion/cash-ticket
  * Public. Rapipago / Pago Facil ticket for the first period of a sign-up,
@@ -382,7 +387,7 @@ app.post('/api/adhesion/cash-ticket', async (req, res) => {
     return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
   }
   const { status, body } = await createAdhesionCashTicket(
-    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL },
+    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, sendCashTicket },
     { adhesionRequestId: req.body?.adhesionRequestId, paymentMethodId: req.body?.paymentMethodId }
   );
   return res.status(status).json(body);
@@ -469,7 +474,7 @@ app.post('/api/payments/cash-ticket', requireAuth, async (req, res) => {
     return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
   }
   const { status, body } = await createInvoiceCashTicket(
-    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL },
+    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, sendCashTicket },
     { user: req.user, invoiceId: req.body?.invoiceId, paymentMethodId: req.body?.paymentMethodId }
   );
   return res.status(status).json(body);
