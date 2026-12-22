@@ -34,10 +34,11 @@ function createStub(tables) {
 
 const PLANS = [
   { id: 'p-ind', name: 'Individual', plan_kind: 'individual', payment_option: 'standard', is_offered: true, is_default: true, monthly_cost: 14999, advisor_commission_amount: 7500 },
-  { id: 'p-plus', name: 'Individual Plus', plan_kind: 'individual', payment_option: 'standard', plan_tier: 'plus', is_offered: true, monthly_cost: 20000, advisor_commission_amount: 7500 },
   { id: 'p-fam', name: 'Familiar', plan_kind: 'familiar', payment_option: 'standard', is_offered: true, monthly_cost: 49999, advisor_commission_amount: 25000 },
   { id: 'p-card', name: 'Familiar Tarjeta', plan_kind: 'familiar', payment_option: 'card_debit', is_offered: true, monthly_cost: 39999, advisor_commission_amount: 25000 },
   { id: 'p-s6', name: 'Familiar Semestral', plan_kind: 'familiar', payment_option: 'prepaid_6', is_offered: true, monthly_cost: 39999, advisor_commission_amount: 30000 },
+  { id: 'p-plus', name: 'Individual Plus', plan_kind: 'individual', payment_option: 'standard', plan_tier: 'plus', is_offered: true, discounted_plan_id: 'p-plus-disc', monthly_cost: 20000, advisor_commission_amount: 7500 },
+  { id: 'p-plus-disc', name: 'Individual Plus (descuento)', plan_kind: 'individual', payment_option: 'standard', plan_tier: 'plus', is_offered: false, monthly_cost: 15000, advisor_commission_amount: 7500 },
   { id: 'p-old', name: 'Plan Viejo', plan_kind: null, payment_option: null, is_offered: false, monthly_cost: 1, advisor_commission_amount: 0 },
 ];
 
@@ -71,6 +72,21 @@ describe('resolveSellablePlan', () => {
     const plan = await resolveSellablePlan(stub, { planType: 'individual', paymentMethod: 'mercadopago', planId: 'p-plus' });
     expect(plan.id).toBe('p-plus');
     expect(plan.monthly_cost).toBe(20000);
+  });
+  it('honors a non-offered planId that is the discounted plan of an offered plan', async () => {
+    const stub = createStub({ plans: plansTable });
+    const plan = await resolveSellablePlan(stub, { planType: 'individual', paymentMethod: 'mercadopago', planId: 'p-plus-disc' });
+    expect(plan.id).toBe('p-plus-disc');
+    expect(plan.monthly_cost).toBe(15000);
+  });
+  it('keeps honoring a discount already granted when the parent plan is later withdrawn from sale', async () => {
+    const parentGone = createStub({
+      plans: (f) => PLANS.map((p) => (p.id === 'p-plus' ? { ...p, is_offered: false } : p)).filter((p) =>
+        Object.entries(f.eq).every(([c, v]) => p[c] === v)),
+    });
+    const plan = await resolveSellablePlan(parentGone, { planType: 'individual', paymentMethod: 'mercadopago', planId: 'p-plus-disc' });
+    expect(plan.id).toBe('p-plus-disc');
+    expect(plan.monthly_cost).toBe(15000);
   });
   it('ignores a planId that is not offered and falls back to the kind lookup', async () => {
     const stub = createStub({ plans: plansTable });

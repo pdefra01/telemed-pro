@@ -43,6 +43,26 @@ export async function resolveSellablePlan(supabaseAdmin, { planType, paymentMeth
       .limit(1)
       .maybeSingle();
     if (chosen) return chosen;
+
+    // The hidden discounted plan is never offered itself: it is the price an
+    // advisor granted to a sale. Any plan pointing at it (plans.discounted_plan_id)
+    // makes it valid, even if that plan was withdrawn from sale since, so a
+    // discount already granted is never silently lost.
+    const { data: parent } = await supabaseAdmin
+      .from('plans')
+      .select('id')
+      .eq('discounted_plan_id', planId)
+      .limit(1)
+      .maybeSingle();
+    if (parent) {
+      const { data: discounted } = await supabaseAdmin
+        .from('plans')
+        .select(PLAN_COLUMNS)
+        .eq('id', planId)
+        .limit(1)
+        .maybeSingle();
+      if (discounted) return discounted;
+    }
   }
 
   const requested = (planType || '').trim();
