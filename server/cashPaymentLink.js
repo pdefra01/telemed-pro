@@ -12,6 +12,7 @@ import { authorizeAdvisorAccess } from './advisorAffiliateAccess.js';
 import { normalizeEmail } from './adhesionEmail.js';
 import { normalizeArgentinePhone } from './whatsapp.js';
 import { deliverEmail, deliverWhatsApp, escapeHtml } from './cashTicketDelivery.js';
+import { NOT_OWED_MESSAGES, NOT_OWED_DEFAULT } from './cashOwedTicket.js';
 
 const CHANNELS = ['whatsapp', 'email', 'copy'];
 // The app uses HashRouter: a path like /payments never reaches the router, so the link must carry the hash.
@@ -19,6 +20,15 @@ const PAYMENTS_ROUTE = '/#/payments';
 const INSTRUCTION = 'Ingresá, elegí la sucursal y mostrá el código en ventanilla';
 const fail = (status, error) => ({ status, body: { ok: false, error } });
 const INTERNAL_ERROR = 'Error interno del servidor.';
+const OWED_CHECK_ERROR = 'No se pudo verificar la cuota del afiliado. Intentá de nuevo en unos minutos.';
+// The shared map (cashOwedTicket.js) speaks to the affiliate; here the audience
+// is an advisor / admin, so the second-person messages are put in the third person.
+const NOT_OWED_MESSAGES_FOR_STAFF = {
+  ...NOT_OWED_MESSAGES,
+  active_debit: 'El afiliado tiene el débito automático activo.',
+  cancelled_affiliate: 'El afiliado no permite pagos en este momento.',
+  suspended: 'El afiliado no permite pagos en este momento.',
+};
 
 async function recordDispatch(supabaseAdmin, row) {
   try {
@@ -106,39 +116,22 @@ async function run(ctx, { callerId, callerRole, profileId, channel }) {
   }
   if (!profile) return fail(404, 'No se encontró al afiliado.');
 
-  const { data: invoice, error: invoiceError } = await supabaseAdmin
-    .from('invoices')
-    .select('id, period')
-    .eq('entity_type', 'affiliate')
-    .eq('entity_id', profileId)
-    .eq('status', 'issued')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (invoiceError) {
-    console.error('[cash-payment-link] Invoice lookup failed:', invoiceError.message);
-    return fail(500, INTERNAL_ERROR);
+  // The DB decides what is owed (no invoice needed). Fail closed: an RPC error
+  // or an empty result must never let a link go out.
+  const { data: owed, error: owedError } = await supabaseAdmin.rpc('cash_owed_cuota', { p_profile_id: profileId });
+  if (owedError || !owed || typeof owed !== 'object') {
+    console.error('[cash-payment-link] cash_owed_cuota failed:', owedError?.message ?? 'empty result');
+    return fail(502, OWED_CHECK_ERROR);
   }
-  if (!invoice) return fail(409, 'El afiliado no tiene facturas pendientes de pago.');
-
-  // payment_failed counts as active: the debit exists and MP keeps retrying it.
-  const { data: active, error: subscriptionError } = await supabaseAdmin
-    .from('affiliate_payment_subscriptions')
-    .select('status')
-    .eq('profile_id', profileId)
-    .in('status', ['authorized', 'payment_failed'])
-    .limit(1)
-    .maybeSingle();
-  // Fail closed: a failed check must never let a link go out to an active debit.
-  if (subscriptionError) {
-    console.error('[cash-payment-link] Subscription check failed:', subscriptionError.message);
-    return fail(500, INTERNAL_ERROR);
+  if (owed.owed !== true) return fail(409, NOT_OWED_MESSAGES_FOR_STAFF[owed.reason] ?? NOT_OWED_DEFAULT);
+  if (!owed.period) {
+    console.error('[cash-payment-link] cash_owed_cuota returned owed without a period');
+    return fail(502, OWED_CHECK_ERROR);
   }
-  if (active) return fail(409, 'El afiliado tiene el débito automático activo.');
 
   const url = buildCashLinkUrl(ctx.publicAppUrl);
   const firstName = profile.first_name || (profile.full_name ? String(profile.full_name).split(' ')[0] : '');
-  const fields = { firstName, period: invoice.period, url };
+  const fields = { firstName, period: owed.period, url };
 
   let result;
   if (channel === 'copy') {
