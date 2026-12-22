@@ -22,7 +22,8 @@ INSERT INTO service_rpcs VALUES
   ('public.release_cash_payment_attempt(uuid)'),
   ('public.sync_cash_payment_attempt_status(text,text)'),
   ('public.claim_cash_link_notification(uuid,uuid)'),
-  ('public.finish_cash_link_notification(uuid,text,text,text)');
+  ('public.finish_cash_link_notification(uuid,text,text,text)'),
+  ('public.cash_owed_cuota(uuid,timestamptz)');
 
 SELECT ok(NOT has_function_privilege('anon', sig::regprocedure, 'EXECUTE'), sig || ': anon has no EXECUTE')
   FROM service_rpcs;
