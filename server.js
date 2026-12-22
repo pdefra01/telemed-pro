@@ -32,6 +32,7 @@ import { preapprovalTerms } from './server/pricing.js';
 import { computeAdvisorStats } from './server/advisorStats.js';
 import { createAdhesionPreapproval, createAdhesionCheckoutPreference } from './server/adhesionPayments.js';
 import { createInvoiceCashTicket, createAdhesionCashTicket } from './server/cashPaymentHandlers.js';
+import { createOwedCashTicket, getCashOwed } from './server/cashOwedTicket.js';
 import { sendCashTicketDelivery } from './server/cashTicketDelivery.js';
 import { sendAdhesionPaymentLink } from './server/adhesionPaymentLinkDelivery.js';
 import { normalize, checkDuplicatesHandler } from './server/adhesionChecks.js';
@@ -521,10 +522,20 @@ app.post('/api/payments/cash-ticket', requireAuth, async (req, res) => {
   if (!mercadoPagoEnabled) {
     return res.status(503).json({ ok: false, error: 'Servicio de pagos no configurado.' });
   }
-  const { status, body } = await createInvoiceCashTicket(
-    { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, sendCashTicket },
-    { user: req.user, invoiceId: req.body?.invoiceId, paymentMethodId: req.body?.paymentMethodId }
-  );
+  const cashCtx = { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, sendCashTicket };
+  // Without invoiceId: the oldest unpaid cuota (cash_owed_cuota), invoice or not.
+  const { status, body } = req.body?.invoiceId
+    ? await createInvoiceCashTicket(cashCtx, { user: req.user, invoiceId: req.body.invoiceId, paymentMethodId: req.body?.paymentMethodId })
+    : await createOwedCashTicket(cashCtx, { user: req.user, paymentMethodId: req.body?.paymentMethodId });
+  return res.status(status).json(body);
+});
+
+/**
+ * GET /api/payments/cash-owed
+ * requireAuth. What the caller owes in cash right now (no invoice needed).
+ */
+app.get('/api/payments/cash-owed', requireAuth, async (req, res) => {
+  const { status, body } = await getCashOwed({ supabaseAdmin }, { user: req.user });
   return res.status(status).json(body);
 });
 
