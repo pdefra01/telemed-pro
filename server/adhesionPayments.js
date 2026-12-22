@@ -30,13 +30,13 @@ async function reissuePreapprovalForProfile(ctx, adhesionRequestId) {
 
   const { data: request } = await supabaseAdmin
     .from('adhesion_requests')
-    .select('titular_email, titular_dni, plan_type, payment_method, preferred_billing_day, approved_profile_id')
+    .select('titular_email, titular_dni, plan_type, plan_id, payment_method, preferred_billing_day, approved_profile_id')
     .eq('id', adhesionRequestId)
     .single();
   const profileId = request?.approved_profile_id;
   if (!profileId) return fail(409, 'La solicitud no tiene un afiliado aprobado para reactivar el débito.');
 
-  const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method });
+  const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method, planId: request.plan_id });
   if (!plan) return fail(500, 'No se pudo resolver el plan de la solicitud.');
   if (requiresCheckoutPayment(request.payment_method, plan.plan_kind)) {
     return fail(400, 'Este medio de pago se abona con un pago único, no con suscripción.');
@@ -141,7 +141,7 @@ export async function createAdhesionPreapproval(ctx, { adhesionRequestId } = {})
 
     const { data: request, error: fetchError } = await supabaseAdmin
       .from('adhesion_requests')
-      .select('titular_email, titular_dni, plan_type, payment_method, preferred_billing_day')
+      .select('titular_email, titular_dni, plan_type, plan_id, payment_method, preferred_billing_day')
       .eq('id', adhesionRequestId)
       .single();
 
@@ -150,7 +150,7 @@ export async function createAdhesionPreapproval(ctx, { adhesionRequestId } = {})
       return fail(404, 'No se encontró la solicitud de adhesión.');
     }
 
-    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method });
+    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method, planId: request.plan_id });
     if (!plan) {
       console.error('[adhesion/preapproval] No plan resolved (requested or default) for adhesion', adhesionRequestId);
       return fail(500, 'No se pudo resolver el plan de la solicitud.');
@@ -228,7 +228,7 @@ export async function createAdhesionCheckoutPreference(ctx, { adhesionRequestId 
   try {
     const { data: request, error: fetchError } = await supabaseAdmin
       .from('adhesion_requests')
-      .select('titular_email, titular_dni, plan_type, payment_method, mp_checkout_preference_id, payment_status')
+      .select('titular_email, titular_dni, plan_type, plan_id, payment_method, mp_checkout_preference_id, payment_status')
       .eq('id', adhesionRequestId)
       .single();
 
@@ -237,7 +237,7 @@ export async function createAdhesionCheckoutPreference(ctx, { adhesionRequestId 
       return fail(404, 'No se encontró la solicitud de adhesión.');
     }
 
-    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method });
+    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method, planId: request.plan_id });
     if (!plan) {
       console.error('[adhesion/checkout-preference] No plan resolved for adhesion', adhesionRequestId);
       return fail(500, 'No se pudo resolver el plan de la solicitud.');

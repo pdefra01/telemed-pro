@@ -48,6 +48,7 @@ describe('PlanRepository', () => {
         maxFamilyMembers: 4,
         paidMonths: 12,
         bonusMonths: 2,
+        planTier: 'base',
         metadata: { foo: 'bar' },
       });
     });
@@ -203,6 +204,7 @@ describe('PlanRepository', () => {
         maxFamilyMembers: 4,
         paidMonths: 6,
         bonusMonths: 1,
+        planTier: 'base',
         metadata: {},
       });
     });

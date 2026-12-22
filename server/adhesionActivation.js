@@ -182,6 +182,7 @@ export async function activateAdhesion(deps, adhesionId, { source } = {}) {
     const resolvedPlan = await resolveSellablePlan(supabaseAdmin, {
       planType: request.plan_type,
       paymentMethod: request.payment_method,
+      planId: request.plan_id,
     });
     const resolvedPlanId = resolvedPlan?.id || null;
 

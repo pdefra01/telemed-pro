@@ -403,6 +403,56 @@ describe('AdhesionForm - CUIL field and duplicate-rejection handling', () => {
       expect(checkoutCalls(fetchSpy)).toHaveLength(0);
     });
 
+    describe('two Individual plans on sale', () => {
+      const PLUS = { id: 'p-plus', name: 'Plan Individual Plus', monthlyCost: 20000, isUnlimited: true, maxFamilyMembers: 0, paidMonths: 1, bonusMonths: 0, planKind: 'individual', paymentOption: 'standard', planTier: 'plus', isOffered: true };
+      beforeEach(() => {
+        vi.mocked(planRepository.getOffered).mockResolvedValue([...OFFERED_PLANS, PLUS] as any);
+      });
+      afterEach(() => {
+        vi.mocked(planRepository.getOffered).mockResolvedValue(OFFERED_PLANS as any);
+      });
+
+      it('shows both Individual plans with their own prices and names', async () => {
+        renderForm();
+        fillTitularStep1();
+        next();
+        await screen.findByRole('button', { name: /Plan Individual Plus/i });
+        expect(screen.getByRole('button', { name: /Plan Individual(?! Plus)/i })).toBeInTheDocument();
+        expect(screen.getAllByText(/\$20\.000/).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/\$14\.999/).length).toBeGreaterThan(0);
+      });
+
+      it('submits the chosen Individual plan id (Plus)', async () => {
+        vi.mocked(adhesionRepository.submitApplication).mockResolvedValueOnce({ id: 'adhesion-8' });
+        vi.spyOn(window, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ ok: true, initPoint: 'https://mp.test/init' }) } as Response);
+        const { container } = renderForm();
+        fillTitularStep1();
+        next();
+        fireEvent.click(await screen.findByRole('button', { name: /Plan Individual Plus/i }));
+        next(); next();
+        await waitFor(() => expect(screen.getByText(/Condiciones, Consentimiento y Firma/i)).toBeInTheDocument());
+        signAndSubmit(container);
+        await waitFor(() => expect(adhesionRepository.submitApplication).toHaveBeenCalled());
+        const payload = vi.mocked(adhesionRepository.submitApplication).mock.calls[0][0] as any;
+        expect(payload.plan_type).toBe('individual');
+        expect(payload.plan_id).toBe('p-plus');
+      });
+
+      it('submits the base Individual plan id when that card is chosen', async () => {
+        vi.mocked(adhesionRepository.submitApplication).mockResolvedValueOnce({ id: 'adhesion-9' });
+        vi.spyOn(window, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ ok: true, initPoint: 'https://mp.test/init' }) } as Response);
+        const { container } = renderForm();
+        fillTitularStep1();
+        next();
+        fireEvent.click(await screen.findByRole('button', { name: /Plan Individual(?! Plus)/i }));
+        next(); next();
+        await waitFor(() => expect(screen.getByText(/Condiciones, Consentimiento y Firma/i)).toBeInTheDocument());
+        signAndSubmit(container);
+        await waitFor(() => expect(adhesionRepository.submitApplication).toHaveBeenCalled());
+        expect((vi.mocked(adhesionRepository.submitApplication).mock.calls[0][0] as any).plan_id).toBe('p-ind');
+      });
+    });
+
     it('Individual hides the payment options and the prepaid choices', async () => {
       renderForm();
       fillTitularStep1();

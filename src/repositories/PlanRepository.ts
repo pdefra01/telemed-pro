@@ -111,6 +111,7 @@ export class PlanRepository {
       bonusMonths: row.bonus_months ?? 0,
       planKind: row.plan_kind,
       paymentOption: row.payment_option,
+      planTier: row.plan_tier ?? 'base',
       isOffered: row.is_offered,
       advisorCommissionAmount: row.advisor_commission_amount,
       // NUMERIC comes back from PostgREST as a string.
@@ -130,6 +131,7 @@ export class PlanRepository {
     if (plan.bonusMonths !== undefined) row.bonus_months = plan.bonusMonths;
     if (plan.planKind !== undefined) row.plan_kind = plan.planKind;
     if (plan.paymentOption !== undefined) row.payment_option = plan.paymentOption;
+    if (plan.planTier !== undefined) row.plan_tier = plan.planTier;
     if (plan.isOffered !== undefined) row.is_offered = plan.isOffered;
     if (plan.advisorCommissionAmount !== undefined) row.advisor_commission_amount = plan.advisorCommissionAmount;
     if (plan.pharmacyDiscountPercent !== undefined) row.pharmacy_discount_percent = plan.pharmacyDiscountPercent;

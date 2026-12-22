@@ -313,6 +313,8 @@ export interface Plan {
   planKind?: 'individual' | 'familiar' | null;
   /** Payment option this plan row represents (standard, card_debit, prepaid_6, prepaid_12). */
   paymentOption?: 'standard' | 'card_debit' | 'prepaid_6' | 'prepaid_12' | null;
+  /** Sellable variant within kind + option (base = original catalog, plus = Plan Individual Plus). */
+  planTier?: string;
   /** True when this row is sellable to new sign-ups right now. */
   isOffered?: boolean;
   /** Fixed advisor commission paid per sale of this plan. */
