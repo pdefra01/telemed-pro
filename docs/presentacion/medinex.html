@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medinex Presentación</title>
+<meta name="description" content="Medinex: telemedicina, gestión de afiliados, cobranza recurrente, receta electrónica firmada y farmacia en una sola plataforma.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f8f8;
+    --surface: #ffffff;
+    --surface-2: #eef4f3;
+    --text: #0f1f1d;
+    --muted: #4c615e;
+    --border: #d7e3e1;
+    --accent: #0d9488;
+    --accent-2: #059669;
+    --accent-soft: #ccfbf1;
+    --yes: #059669;
+    --no: #b91c1c;
+    --partial: #b45309;
+    --shadow: 0 1px 2px rgba(15,31,29,.06), 0 8px 24px rgba(15,31,29,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #071211;
+      --surface: #0d1c1a;
+      --surface-2: #112623;
+      --text: #e6f2f0;
+      --muted: #9bb3af;
+      --border: #1f3a36;
+      --accent: #2dd4bf;
+      --accent-2: #34d399;
+      --accent-soft: #123a35;
+      --yes: #34d399;
+      --no: #f87171;
+      --partial: #fbbf24;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #071211;
+    --surface: #0d1c1a;
+    --surface-2: #112623;
+    --text: #e6f2f0;
+    --muted: #9bb3af;
+    --border: #1f3a36;
+    --accent: #2dd4bf;
+    --accent-2: #34d399;
+    --accent-soft: #123a35;
+    --yes: #34d399;
+    --no: #f87171;
+    --partial: #fbbf24;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  section { padding: 64px 0; }
+  h1, h2, h3 { line-height: 1.2; margin: 0 0 12px; }
+  h1 { font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: -.02em; }
+  h2 { font-size: clamp(1.5rem, 3.2vw, 2.1rem); font-weight: 800; letter-spacing: -.01em; }
+  h3 { font-size: 1.1rem; font-weight: 700; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--muted); }
+  .eyebrow {
+    display: inline-block; font-size: .8rem; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 10px;
+  }
+  .lead { font-size: 1.15rem; color: var(--muted); max-width: 720px; }
+
+  /* Hero */
+  .hero {
+    padding: 88px 0 72px;
+    background:
+      radial-gradient(900px 400px at 85% -10%, var(--accent-soft), transparent 70%),
+      var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.2rem; margin-bottom: 40px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; color: #fff; font-weight: 800;
+  }
+  .hero h1 span { color: var(--accent); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .pill {
+    border: 1px solid var(--border); background: var(--surface);
+    padding: 6px 12px; border-radius: 999px; font-size: .88rem; color: var(--muted);
+  }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 44px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat b { display: block; font-size: 1.7rem; font-weight: 800; color: var(--accent); }
+  .stat span { font-size: .9rem; color: var(--muted); }
+
+  /* Cards */
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    padding: 22px; box-shadow: var(--shadow);
+  }
+  .card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+  .card li { margin-bottom: 6px; }
+  .tag {
+    display: inline-block; font-size: .75rem; font-weight: 700; color: var(--accent);
+    background: var(--accent-soft); padding: 3px 10px; border-radius: 999px; margin-bottom: 10px;
+  }
+  .num {
+    width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft);
+    color: var(--accent); font-weight: 800; display: grid; place-items: center; margin-bottom: 12px;
+  }
+  .alt { background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+
+  /* Problem / solution */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; }
+  .split .card h3 { display: flex; align-items: center; gap: 8px; }
+
+  /* Comparison table */
+  .table-scroll { overflow-x: auto; margin-top: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: .94rem; }
+  th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  thead th { background: var(--surface-2); font-size: .82rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  thead th.us { color: var(--accent); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.us { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); font-weight: 600; }
+  .y { color: var(--yes); font-weight: 700; }
+  .n { color: var(--no); font-weight: 700; }
+  .p { color: var(--partial); font-weight: 700; }
+  .legend { font-size: .85rem; color: var(--muted); margin-top: 10px; }
+
+  /* Flow */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 24px; counter-reset: step; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; position: relative; }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 800; font-size: .85rem; margin-bottom: 10px;
+  }
+  .step b { display: block; margin-bottom: 4px; }
+  .step span { font-size: .88rem; color: var(--muted); }
+
+  /* Tech */
+  .stack { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .stack span { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: .9rem; font-weight: 600; }
+
+  /* CTA */
+  .cta { text-align: center; }
+  .cta .card { padding: 40px 24px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border: 0; }
+  .cta .card p { color: rgba(255,255,255,.9); max-width: 620px; margin: 0 auto 8px; }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: .85rem; text-align: center; }
+
+  @media (max-width: 900px) {
+    .g3 { grid-template-columns: 1fr 1fr; }
+    .flow { grid-template-columns: 1fr 1fr; }
+    .stats { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 620px) {
+    section { padding: 48px 0; }
+    .hero { padding: 56px 0 48px; }
+    .g2, .g3, .split, .flow { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="brand"><div class="brand-mark">M</div>Medinex</div>
+    <span class="eyebrow">Plataforma integral de salud digital</span>
+    <h1>Telemedicina, afiliados, cobranza y farmacia.<br><span>En un solo sistema.</span></h1>
+    <p class="lead">Medinex es una plataforma para operar un servicio de telemedicina por suscripción de punta a punta: desde que una persona se adhiere desde su celular hasta que recibe su receta firmada por WhatsApp y el medicamento se descuenta del stock. Sin integrar cinco sistemas distintos.</p>
+    <div class="pills">
+      <span class="pill">Videoconsulta en vivo</span>
+      <span class="pill">Receta con firma criptográfica</span>
+      <span class="pill">Débito automático con Mercado Pago</span>
+      <span class="pill">Padrón y grupo familiar</span>
+      <span class="pill">Farmacia con Pareto ABC</span>
+      <span class="pill">Asistente clínico con IA</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>5</b><span>perfiles: paciente, médico, administrador, asesor y farmacia</span></div>
+      <div class="stat"><b>1</b><span>única base de datos para clínica, finanzas y stock</span></div>
+      <div class="stat"><b>100+</b><span>migraciones de base de datos versionadas</span></div>
+      <div class="stat"><b>90+</b><span>suites de pruebas automatizadas (app, servidor y base de datos)</span></div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <span class="eyebrow">El problema</span>
+    <h2>Una prestadora de telemedicina hoy opera con parches</h2>
+    <p class="lead">El mercado ofrece buenas piezas sueltas, pero nadie las une. El resultado: datos duplicados, conciliaciones manuales y pacientes que se pierden entre sistemas.</p>
+    <div class="split">
+      <div class="card">
+        <h3>Lo habitual</h3>
+        <ul>
+          <li>Una app de videollamadas que no sabe si el paciente pagó.</li>
+          <li>Un sistema de historia clínica separado de la facturación.</li>
+          <li>Planillas para el padrón de afiliados y los convenios.</li>
+          <li>Cobranza conciliada a mano contra el extracto bancario.</li>
+          <li>Recetas en PDF sin forma de comprobar que no fueron alteradas.</li>
+          <li>El stock de farmacia en otro software, sin vínculo con lo recetado.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Con Medinex</h3>
+        <ul>
+          <li>La cobertura del afiliado habilita (o no) la consulta en el momento.</li>
+          <li>La consulta, la receta y la factura comparten el mismo registro.</li>
+          <li>Padrón con grupo familiar, convenios corporativos e importación masiva.</li>
+          <li>Pagos de Mercado Pago que se asientan solos en la cuenta corriente.</li>
+          <li>Cada receta lleva firma digital ECDSA verificable por el paciente.</li>
+          <li>Recetar descuenta stock por lote y vencimiento (FIFO).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <span class="eyebrow">Recorrido completo</span>
+    <h2>De la adhesión a la receta, sin intervención manual</h2>
+    <div class="flow">
+      <div class="step"><b>Adhesión</b><span>Formulario público con QR del asesor, verificación de correo por código y fotos del DNI.</span></div>
+      <div class="step"><b>Pago</b><span>Suscripción o primer pago en Mercado Pago, obligatorio para completar el alta.</span></div>
+      <div class="step"><b>Activación</b><span>La cuenta se activa sola y el afiliado recibe el correo para crear su contraseña.</span></div>
+      <div class="step"><b>Consulta</b><span>Turno o sala de espera virtual y videoconsulta con el médico.</span></div>
+      <div class="step"><b>Receta</b><span>Firmada con PIN, enviada por WhatsApp desde el número de la empresa.</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <span class="eyebrow">Módulos</span>
+    <h2>Una experiencia pensada para cada rol</h2>
+    <div class="grid g2" style="margin-top:24px">
+      <div class="card">
+        <span class="tag">Paciente / afiliado</span>
+        <h3>Su salud y su plan, en el bolsillo</h3>
+        <ul>
+          <li>Panel con turnos, pagos, credencial digital e historia clínica.</li>
+          <li>Videoconsulta optimizada para celular, con sala de espera.</li>
+          <li>Recetas descargables con sello de verificación criptográfica.</li>
+          <li>Gestión del grupo familiar cubierto por el plan.</li>
+          <li>Catálogo de farmacia y seguimiento del pedido.</li>
+          <li>Censos de salud con recomendaciones automáticas.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag">Médico</span>
+        <h3>Un centro de comando clínico</h3>
+        <ul>
+          <li>Cola de pacientes en tiempo real y métricas de su jornada.</li>
+          <li>Fichado de entrada y salida validado por IP o geolocalización de la sucursal.</li>
+          <li>Asistente con IA que convierte notas rápidas en una evolución formal (SOAP).</li>
+          <li>Vademécum con stock en vivo al momento de recetar.</li>
+          <li>Firma de recetas con PIN de 6 dígitos y claves ECDSA P-256.</li>
+          <li>Búsqueda de pacientes por DNI en toda la red.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag">Administración</span>
+        <h3>El negocio completo en una pantalla</h3>
+        <ul>
+          <li>Padrón de afiliados, convenios corporativos e importación CSV/Excel.</li>
+          <li>Catálogo de planes versionado: un cambio de precio nunca afecta a quien ya está adherido.</li>
+          <li>Cuenta corriente por afiliado: facturas, pagos, recibos correlativos y ajustes.</li>
+          <li>Ventanas de cobertura con estado explícito: activa, vencida o sin abrir.</li>
+          <li>Estado de resultados (ingresos, egresos y margen) y exportación contable.</li>
+          <li>Analítica por médico y período, horas de guardia y campañas epidemiológicas.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag">Asesores comerciales</span>
+        <h3>Venta trazable de punta a punta</h3>
+        <ul>
+          <li>Código o QR propio: cada adhesión queda atribuida a su asesor.</li>
+          <li>Panel de ventas y comisiones fijas por plan vendido.</li>
+          <li>Cartelera de anuncios de la gerencia.</li>
+          <li>Autogestión de datos personales y contraseña.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <span class="tag">Farmacia</span>
+      <h3>Un ERP de farmacia integrado a la consulta</h3>
+      <div class="grid g3" style="margin-top:8px">
+        <ul><li>Catálogo con stock mínimo y punto de reposición.</li><li>Stock por lote con trazabilidad de vencimientos.</li></ul>
+        <ul><li>Órdenes de compra automáticas ante stock crítico.</li><li>Recepción de mercadería en un clic.</li></ul>
+        <ul><li>Proveedores con cuenta corriente.</li><li>Clasificación Pareto ABC y umbrales sugeridos.</li></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <span class="eyebrow">Diferenciadores</span>
+    <h2>Lo que lo distingue de las soluciones del mercado</h2>
+    <div class="grid g3" style="margin-top:24px">
+      <div class="card">
+        <div class="num">1</div>
+        <h3>Todo en una sola base</h3>
+        <p class="muted">Clínica, padrón, cobranza y stock comparten los mismos datos. No hay exportaciones entre sistemas ni números que no cierran.</p>
+      </div>
+      <div class="card">
+        <div class="num">2</div>
+        <h3>Cobranza recurrente nativa</h3>
+        <p class="muted">Débito automático y Checkout Pro de Mercado Pago integrados al alta. Los pagos se asientan solos, son idempotentes y los casos dudosos van a revisión del administrador.</p>
+      </div>
+      <div class="card">
+        <div class="num">3</div>
+        <h3>Recetas imposibles de adulterar</h3>
+        <p class="muted">Firma digital ECDSA por médico: cualquier modificación del documento se detecta en pantalla. Los PDF se guardan en almacenamiento privado con enlaces temporales.</p>
+      </div>
+      <div class="card">
+        <div class="num">4</div>
+        <h3>Identidad sin duplicados</h3>
+        <p class="muted">DNI, CUIL y teléfono únicos en todo el padrón, controlados en la aplicación y garantizados por la base de datos aun ante altas simultáneas.</p>
+      </div>
+      <div class="card">
+        <div class="num">5</div>
+        <h3>Reglas de negocio protegidas</h3>
+        <p class="muted">Un plan en uso no puede cambiar de precio: se crea una nueva versión. La cobertura otorgada es una foto inmutable, nunca se recalcula hacia atrás.</p>
+      </div>
+      <div class="card">
+        <div class="num">6</div>
+        <h3>WhatsApp sin exponer al médico</h3>
+        <p class="muted">La receta llega al paciente como adjunto desde el número de la empresa. El teléfono personal del profesional nunca aparece.</p>
+      </div>
+      <div class="card">
+        <div class="num">7</div>
+        <h3>IA al servicio del médico</h3>
+        <p class="muted">Un asistente redacta la evolución clínica estructurada a partir de notas rápidas. El médico revisa y decide; la IA no reemplaza su criterio.</p>
+      </div>
+      <div class="card">
+        <div class="num">8</div>
+        <h3>Marca blanca</h3>
+        <p class="muted">La misma plataforma se presenta con distintas marcas, logos y colores. Lista para operar más de una prestadora.</p>
+      </div>
+      <div class="card">
+        <div class="num">9</div>
+        <h3>Pensado para Argentina</h3>
+        <p class="muted">DNI y CUIL, teléfonos normalizados, Rapipago, transferencia, matrículas MN/MP y calendario de facturación local.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <span class="eyebrow">Comparativa</span>
+    <h2>Medinex frente a las alternativas habituales</h2>
+    <p class="lead">Comparación por categoría de producto, no contra un proveedor puntual.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Capacidad</th>
+            <th>Apps de telemedicina</th>
+            <th>Historia clínica (HIS / EMR)</th>
+            <th>ERP o gestión administrativa</th>
+            <th class="us">Medinex</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Videoconsulta integrada</td><td class="y">Sí</td><td class="p">A veces</td><td class="n">No</td><td class="us y">Sí</td></tr>
+          <tr><td>Historia clínica y recetas</td><td class="p">Básica</td><td class="y">Sí</td><td class="n">No</td><td class="us y">Sí, con firma ECDSA</td></tr>
+          <tr><td>Padrón con grupo familiar y convenios</td><td class="n">No</td><td class="p">Parcial</td><td class="p">Genérico</td><td class="us y">Sí</td></tr>
+          <tr><td>Suscripciones y débito automático</td><td class="p">Pago por consulta</td><td class="n">No</td><td class="p">Requiere integración</td><td class="us y">Mercado Pago nativo</td></tr>
+          <tr><td>Cobertura que habilita la atención</td><td class="n">No</td><td class="n">No</td><td class="n">No</td><td class="us y">Sí, en tiempo real</td></tr>
+          <tr><td>Cuenta corriente y estado de resultados</td><td class="n">No</td><td class="n">No</td><td class="y">Sí</td><td class="us y">Sí</td></tr>
+          <tr><td>Farmacia: stock por lote, compras, Pareto</td><td class="n">No</td><td class="n">No</td><td class="p">Módulo aparte</td><td class="us y">Sí, ligado a la receta</td></tr>
+          <tr><td>Red de asesores y comisiones</td><td class="n">No</td><td class="n">No</td><td class="p">Parcial</td><td class="us y">Sí, con QR propio</td></tr>
+          <tr><td>Asistente clínico con IA</td><td class="p">Variable</td><td class="p">Variable</td><td class="n">No</td><td class="us y">Sí</td></tr>
+          <tr><td>Marca blanca</td><td class="p">Variable</td><td class="n">No</td><td class="n">No</td><td class="us y">Sí</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="legend"><span class="y">Sí</span> incluido · <span class="p">Parcial / variable</span> depende del proveedor o requiere desarrollo extra · <span class="n">No</span> fuera de su alcance habitual.</p>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <span class="eyebrow">Confianza</span>
+    <h2>Seguridad y robustez desde el diseño</h2>
+    <div class="grid g3" style="margin-top:24px">
+      <div class="card">
+        <h3>Datos sensibles protegidos</h3>
+        <p class="muted">Seguridad a nivel de fila en la base de datos: cada rol ve solo lo que le corresponde. Fotos de DNI y recetas en almacenamiento privado con enlaces que vencen.</p>
+      </div>
+      <div class="card">
+        <h3>Operaciones a prueba de fallas</h3>
+        <p class="muted">Pagos idempotentes, reconciliación diferida, activaciones trabadas que se detectan y liberan, y límites de intentos contra abuso.</p>
+      </div>
+      <div class="card">
+        <h3>Calidad verificable</h3>
+        <p class="muted">Pruebas automatizadas en la interfaz, el servidor y la base de datos (pgTAP). Cada cambio de esquema es una migración versionada y reproducible.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <span class="eyebrow">Tecnología</span>
+    <h2>Un stack moderno, sin dependencias cautivas</h2>
+    <p class="lead">Construido sobre tecnologías abiertas y ampliamente adoptadas, desplegable en infraestructura propia mediante contenedores.</p>
+    <div class="stack">
+      <span>React 19 + TypeScript</span>
+      <span>Vite</span>
+      <span>Tailwind CSS</span>
+      <span>Supabase (PostgreSQL, Auth, Realtime, Storage)</span>
+      <span>LiveKit (video WebRTC)</span>
+      <span>Node.js + Express</span>
+      <span>Mercado Pago</span>
+      <span>Google Gemini</span>
+      <span>WhatsApp (WAHA)</span>
+      <span>Docker / Coolify</span>
+      <span>Vitest · Playwright · pgTAP</span>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <div class="card">
+      <h2>¿Querés verlo funcionando?</h2>
+      <p>Medinex ya opera en producción. Coordinemos una demostración guiada por cada perfil: paciente, médico y administración.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">Medinex · Plataforma integral de telemedicina · Desarrollado por Pablo De Francesco</div>
+</footer>
+
+</body>
+</html>
