@@ -79,6 +79,60 @@ describe('PaymentLinkActions', () => {
     expect(sub().getByRole('button', { name: /email/i })).toBeEnabled();
   });
 
+  describe('discount checkbox (plan-individual-plus S4)', () => {
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Aplicar descuento de $5.000 (Plan Individual Plus)' });
+
+    it('shows the checkbox unchecked with its helper text', () => {
+      render(<PaymentLinkActions target={{ profileId: 'aff-1' }} />);
+      expect(checkbox()).not.toBeChecked();
+      expect(screen.getByText('Solo para el Plan Individual Plus. Se aplica antes de enviar el link.')).toBeInTheDocument();
+    });
+
+    it('untouched: sends no applyDiscount', async () => {
+      render(<PaymentLinkActions target={{ adhesionRequestId: 'req-1' }} />);
+      fireEvent.click(sub().getByRole('button', { name: /email/i }));
+      await screen.findByRole('status');
+      expect(send).toHaveBeenCalledWith({ adhesionRequestId: 'req-1' }, 'email');
+    });
+
+    it.each([['WhatsApp', 'whatsapp'], ['Email', 'email'], ['Copiar link', 'copy']])('checked: sends applyDiscount=true by %s', async (label, channel) => {
+      send.mockResolvedValue({ paymentUrl: 'https://mp.test/pay' });
+      Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+      render(<PaymentLinkActions target={{ profileId: 'aff-1' }} />);
+      fireEvent.click(checkbox());
+      fireEvent.click(sub().getByRole('button', { name: label }));
+      await screen.findByRole('status');
+      expect(send).toHaveBeenCalledWith({ profileId: 'aff-1' }, channel, { applyDiscount: true });
+    });
+
+    it('checked then unchecked: sends applyDiscount=false to revoke', async () => {
+      render(<PaymentLinkActions target={{ profileId: 'aff-1' }} />);
+      fireEvent.click(checkbox());
+      fireEvent.click(checkbox());
+      fireEvent.click(sub().getByRole('button', { name: /whatsapp/i }));
+      await screen.findByRole('status');
+      expect(send).toHaveBeenCalledWith({ profileId: 'aff-1' }, 'whatsapp', { applyDiscount: false });
+    });
+
+    it('shows a server rejection message and no success message', async () => {
+      send.mockRejectedValue(new Error('Este plan no admite descuento.'));
+      render(<PaymentLinkActions target={{ profileId: 'aff-1' }} />);
+      fireEvent.click(checkbox());
+      fireEvent.click(sub().getByRole('button', { name: /email/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Este plan no admite descuento.');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('cash buttons never send it, even when checked', async () => {
+      render(<PaymentLinkActions target={{ profileId: 'aff-1' }} />);
+      fireEvent.click(checkbox());
+      fireEvent.click(within(screen.getByRole('group', { name: /enviar link de efectivo/i })).getByRole('button', { name: 'WhatsApp' }));
+      await screen.findByRole('status');
+      expect(sendCash).toHaveBeenCalledWith('aff-1', 'whatsapp');
+      expect(send).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cash link (Rapipago / Pago Fácil)', () => {
     const cashGroup = () => screen.getByRole('group', { name: /enviar link de efectivo/i });
 

@@ -74,6 +74,9 @@ const Affiliates: React.FC = () => {
   const [sendingLinkChannel, setSendingLinkChannel] = useState<'whatsapp' | 'email' | null>(null);
   // Afiliado activo al que se le ofrece reenviar el link de pago (elige el canal).
   const [paymentLinkPatient, setPaymentLinkPatient] = useState<{ id: string; name: string } | null>(null);
+  // null = untouched: applyDiscount is only sent once the admin interacted with the checkbox.
+  const [linkDiscount, setLinkDiscount] = useState<boolean | null>(null);
+  useEffect(() => { setLinkDiscount(null); }, [paymentLinkPatient]);
   const [familyGroupPatient, setFamilyGroupPatient] = useState<{ id: string; name: string; familyGroupId?: string } | null>(null);
   const [formData, setFormData] = useState({
     lastName: '',
@@ -430,7 +433,11 @@ const Affiliates: React.FC = () => {
   const handleSendAffiliatePaymentLink = async (profileId: string, channel: 'whatsapp' | 'email') => {
     setSendingLinkChannel(channel);
     try {
-      await adhesionRepository.sendAffiliatePaymentLink(profileId, channel);
+      await adhesionRepository.sendAffiliatePaymentLink(
+        profileId,
+        channel,
+        ...(linkDiscount === null ? [] : [{ applyDiscount: linkDiscount }])
+      );
       toast(channel === 'whatsapp' ? "Link de pago enviado por WhatsApp" : "Link de pago enviado por mail", "success");
       setPaymentLinkPatient(null);
     } catch (error: any) {
@@ -1192,6 +1199,18 @@ const Affiliates: React.FC = () => {
                   {channel === 'whatsapp' ? 'WhatsApp' : 'Email'}
                 </button>
               ))}
+            </div>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={linkDiscount === true}
+                  disabled={sendingLinkChannel !== null}
+                  onChange={(e) => setLinkDiscount(e.target.checked)}
+                />
+                Aplicar descuento de $5.000 (Plan Individual Plus)
+              </label>
+              <p className="text-[11px] text-slate-500">Solo para el Plan Individual Plus. Se aplica antes de enviar el link.</p>
             </div>
             <div role="group" aria-labelledby="cash-link-title" className="space-y-2 border-t border-white/10 pt-4">
               <p id="cash-link-title" className="text-xs font-bold text-slate-300">Enviar link de efectivo (Rapipago / Pago Fácil)</p>
