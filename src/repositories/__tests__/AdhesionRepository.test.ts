@@ -622,6 +622,37 @@ describe('AdhesionRepository', () => {
     });
   });
 
+  describe('applyDiscount on the send-payment-link calls (plan-individual-plus S4)', () => {
+    beforeEach(() => {
+      vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: 'jwt-1' } } } as any);
+    });
+    const okResponse = { ok: true, json: async () => ({ ok: true, paymentUrl: 'https://mp.test/x' }) } as any;
+
+    it.each([true, false])('advisor: includes applyDiscount=%s in the body', async (applyDiscount) => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce(okResponse);
+      await repository.sendAdvisorPaymentLink({ profileId: 'p1' }, 'whatsapp', { applyDiscount });
+      expect(fetchSpy).toHaveBeenCalledWith('/api/advisor/affiliates/p1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'whatsapp', applyDiscount }) }));
+    });
+
+    it.each([undefined, {}, { applyDiscount: undefined }, { applyDiscount: 'yes' as any }])('advisor: leaves the body unchanged for options %j', async (options) => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce(okResponse);
+      await repository.sendAdvisorPaymentLink({ adhesionRequestId: 'r1' }, 'email', options as any);
+      expect(fetchSpy).toHaveBeenCalledWith('/api/advisor/adhesion-requests/r1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'email' }) }));
+    });
+
+    it.each([true, false])('admin: includes applyDiscount=%s in the body', async (applyDiscount) => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce(okResponse);
+      await repository.sendAffiliatePaymentLink('p1', 'email', { applyDiscount });
+      expect(fetchSpy).toHaveBeenCalledWith('/api/affiliates/p1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'email', applyDiscount }) }));
+    });
+
+    it('admin: a call without options sends the same body as before', async () => {
+      const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce(okResponse);
+      await repository.sendAffiliatePaymentLink('p1', 'email');
+      expect(fetchSpy).toHaveBeenCalledWith('/api/affiliates/p1/send-payment-link', expect.objectContaining({ body: JSON.stringify({ channel: 'email' }) }));
+    });
+  });
+
   describe('cash payment link (Rapipago / Pago Fácil)', () => {
     beforeEach(() => {
       vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: 'jwt-1' } } } as any);

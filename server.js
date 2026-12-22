@@ -433,7 +433,7 @@ app.post('/api/affiliates/:id/send-payment-link', requireAuth, requireAdmin, asy
   }
   const { status, body } = await sendAffiliatePaymentLink(
     { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, nextBillingDate, waha, createMailTransporter, fromAddress: FROM_ADDRESS },
-    { profileId: req.params.id, channel: req.body?.channel }
+    { profileId: req.params.id, channel: req.body?.channel, callerId: req.user.id, applyDiscount: req.body?.applyDiscount }
   );
   return res.status(status).json(body);
 });
@@ -456,7 +456,7 @@ const advisorPaymentLinkHandler = (target) => async (req, res) => {
   try {
     const { status, body } = await sendAdvisorPaymentLink(
       { supabaseAdmin, mpFetch, publicAppUrl: PUBLIC_APP_URL, nextBillingDate, waha, createMailTransporter, fromAddress: FROM_ADDRESS },
-      { callerId: req.user.id, [target]: req.params.id, channel: req.body?.channel }
+      { callerId: req.user.id, [target]: req.params.id, channel: req.body?.channel, applyDiscount: req.body?.applyDiscount }
     );
     return res.status(status).json(body);
   } catch (err) {
