@@ -7,7 +7,7 @@ SELECT no_plan();
 -- ================================================================
 -- 1. The five sellable plans exist with the agreed prices
 -- ================================================================
-SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered), 5, 'exactly 5 plans are offered');
+SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered), 6, 'exactly 6 plans are offered');
 
 SELECT is((SELECT monthly_cost FROM public.plans WHERE name = 'Plan Individual'), 14999.00::numeric, 'Individual costs 14.999');
 SELECT is((SELECT monthly_cost FROM public.plans WHERE name = 'Plan Familiar'), 49999.00::numeric, 'Familiar standard costs 49.999');
@@ -35,7 +35,7 @@ SELECT is((SELECT max_family_members FROM public.plans WHERE name = 'Plan Indivi
 SELECT is(
   (SELECT count(*)::int FROM public.plans WHERE plan_kind = 'familiar' AND is_offered AND max_family_members = 4),
   4, 'every Familiar plan allows titular + 4');
-SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered AND is_unlimited), 5, 'every offered plan has unlimited consultations');
+SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered AND is_unlimited), 6, 'every offered plan has unlimited consultations');
 
 -- ================================================================
 -- 3. Kind / payment option mapping and advisor commissions
@@ -68,12 +68,12 @@ SELECT lives_ok(
   'offering a new version of the same kind+option is accepted');
 
 SELECT is(
-  (SELECT string_agg(name, ',') FROM public.plans WHERE plan_kind = 'individual' AND payment_option = 'standard' AND is_offered),
-  'Individual v2 offered', 'the new version replaces the previous offered plan');
+  (SELECT string_agg(name, ',') FROM public.plans WHERE plan_kind = 'individual' AND payment_option = 'standard' AND plan_tier = 'base' AND is_offered),
+  'Individual v2 offered', 'the new version replaces the previous offered plan of its tier');
 
 SELECT is((SELECT is_offered FROM public.plans WHERE name = 'Plan Individual'), false, 'the previous version is withdrawn, not deleted');
 
-SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered), 5, 'there are still exactly 5 offered plans');
+SELECT is((SELECT count(*)::int FROM public.plans WHERE is_offered), 6, 'there are still exactly 6 offered plans');
 
 SELECT lives_ok(
   $$INSERT INTO public.plans (name, monthly_cost, plan_kind, payment_option, is_offered)
