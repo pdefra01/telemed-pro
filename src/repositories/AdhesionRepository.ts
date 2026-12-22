@@ -447,7 +447,11 @@ export class AdhesionRepository {
    * terminó de pagar (solo admin). El servidor ubica su solicitud de adhesión.
    * Lanza con el mensaje del servidor si falla.
    */
-  async sendAffiliatePaymentLink(profileId: string, channel: 'whatsapp' | 'email'): Promise<void> {
+  async sendAffiliatePaymentLink(
+    profileId: string,
+    channel: 'whatsapp' | 'email',
+    options?: { applyDiscount?: boolean }
+  ): Promise<void> {
     const { data: { session } } = await supabase.auth.getSession();
     const response = await fetch(`/api/affiliates/${encodeURIComponent(profileId)}/send-payment-link`, {
       method: 'POST',
@@ -455,7 +459,7 @@ export class AdhesionRepository {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${session?.access_token || ''}`,
       },
-      body: JSON.stringify({ channel }),
+      body: JSON.stringify(typeof options?.applyDiscount === 'boolean' ? { channel, applyDiscount: options.applyDiscount } : { channel }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result?.ok) {
@@ -471,7 +475,8 @@ export class AdhesionRepository {
    */
   async sendAdvisorPaymentLink(
     target: { profileId: string } | { adhesionRequestId: string },
-    channel: 'whatsapp' | 'email' | 'copy'
+    channel: 'whatsapp' | 'email' | 'copy',
+    options?: { applyDiscount?: boolean }
   ): Promise<{ paymentUrl?: string }> {
     const { data: { session } } = await supabase.auth.getSession();
     const path = 'profileId' in target
@@ -483,7 +488,7 @@ export class AdhesionRepository {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${session?.access_token || ''}`,
       },
-      body: JSON.stringify({ channel }),
+      body: JSON.stringify(typeof options?.applyDiscount === 'boolean' ? { channel, applyDiscount: options.applyDiscount } : { channel }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result?.ok) {
