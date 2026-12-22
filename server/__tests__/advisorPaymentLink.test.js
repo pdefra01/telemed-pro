@@ -11,9 +11,11 @@ import { authorizeAdvisorAccess } from '../advisorAffiliateAccess.js';
 import { sendAdvisorPaymentLink } from '../advisorPaymentLink.js';
 
 const inserts = [];
+const rpcCalls = [];
 
-function createDb({ request = { id: 'adh-1' }, authorized = null, insertError = null, requestError = null, subscriptionError = null } = {}) {
+function createDb({ request = { id: 'adh-1' }, authorized = null, insertError = null, requestError = null, subscriptionError = null, rpcResult = { data: 'granted', error: null } } = {}) {
   return {
+    rpc: async (name, args) => { rpcCalls.push({ name, args }); return rpcResult; },
     from(table) {
       const chain = {
         select: () => chain,
@@ -38,6 +40,7 @@ describe('sendAdvisorPaymentLink', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     inserts.length = 0;
+    rpcCalls.length = 0;
     authorizeAdvisorAccess.mockResolvedValue({ ok: true, advisorId: 'adv-1' });
     sendAdhesionPaymentLink.mockResolvedValue({ status: 200, body: { ok: true, status: 'sent' } });
     createAdhesionPaymentUrl.mockResolvedValue({ status: 200, body: { ok: true }, paymentUrl: 'https://mp.test/pay' });
@@ -125,6 +128,74 @@ describe('sendAdvisorPaymentLink', () => {
     const r = await sendAdvisorPaymentLink(ctx({ request: null, requestError: { message: 'db down' } }), { callerId: 'adv-1', profileId: 'p1', channel: 'email' });
     expect(r.status).toBe(500);
     expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+  });
+
+  describe('applyDiscount', () => {
+    const run = (db, extra = {}) => sendAdvisorPaymentLink(ctx(db), { callerId: 'adv-1', profileId: 'p1', channel: 'whatsapp', ...extra });
+
+    it('does not call the RPC and keeps the flow when applyDiscount is undefined', async () => {
+      const r = await run();
+      expect(r.status).toBe(200);
+      expect(rpcCalls).toEqual([]);
+      expect(sendAdhesionPaymentLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a non-boolean applyDiscount with 400 before anything else', async () => {
+      for (const bad of ['true', 1, null, {}]) {
+        const r = await run(undefined, { applyDiscount: bad });
+        expect(r).toEqual({ status: 400, body: { ok: false, error: 'El campo applyDiscount debe ser verdadero o falso.' } });
+      }
+      expect(rpcCalls).toEqual([]);
+      expect(authorizeAdvisorAccess).not.toHaveBeenCalled();
+      expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('calls set_price_discount with the resolved request id and the caller (apply=%s), then sends', async (apply) => {
+      const r = await run(undefined, { applyDiscount: apply });
+      expect(r.status).toBe(200);
+      expect(rpcCalls).toEqual([{ name: 'set_price_discount', args: { p_request_id: 'adh-1', p_apply: apply, p_granted_by: 'adv-1' } }]);
+      expect(sendAdhesionPaymentLink).toHaveBeenCalledWith(expect.anything(), { adhesionRequestId: 'adh-1', channel: 'whatsapp' });
+    });
+
+    it('uses the adhesion request id directly for in-progress requests', async () => {
+      await sendAdvisorPaymentLink(ctx(), { callerId: 'adv-1', adhesionRequestId: 'adh-9', channel: 'copy', applyDiscount: true });
+      expect(rpcCalls[0].args.p_request_id).toBe('adh-9');
+    });
+
+    it.each(['granted', 'already_granted', 'revoked', 'not_granted'])('continues the flow on %s', async (outcome) => {
+      const r = await run({ rpcResult: { data: outcome, error: null } }, { applyDiscount: true });
+      expect(r.status).toBe(200);
+      expect(sendAdhesionPaymentLink).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['already_subscribed', 409, 'El afiliado ya tiene una suscripcion activa: no se puede modificar el descuento.'],
+      ['no_discount_available', 400, 'Este plan no admite descuento.'],
+      ['forbidden', 403, 'No tenés acceso a este afiliado.'],
+      ['not_found', 404, 'No se encontro la solicitud de adhesion.'],
+    ])('maps %s to %i and sends/audits nothing', async (outcome, status, error) => {
+      const r = await run({ rpcResult: { data: outcome, error: null } }, { applyDiscount: true });
+      expect(r).toEqual({ status, body: { ok: false, error } });
+      expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+      expect(createAdhesionPaymentUrl).not.toHaveBeenCalled();
+      expect(inserts).toEqual([]);
+    });
+
+    it('returns 500 on an RPC error and sends nothing', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await run({ rpcResult: { data: null, error: { message: 'db down' } } }, { applyDiscount: true });
+      expect(r).toEqual({ status: 500, body: { ok: false, error: 'Error interno del servidor.' } });
+      expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+      err.mockRestore();
+    });
+
+    it('treats an unknown outcome as 500 (fail closed)', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await run({ rpcResult: { data: 'weird', error: null } }, { applyDiscount: true });
+      expect(r.status).toBe(500);
+      expect(sendAdhesionPaymentLink).not.toHaveBeenCalled();
+      err.mockRestore();
+    });
   });
 
   it('audits a throwing delivery as not delivered and returns 500', async () => {
