@@ -15,6 +15,8 @@ interface CashTicketCardProps {
   ticket: CashTicket;
   /** Amount the affiliate has to pay; omitted when it is not known client-side. */
   amount?: number | null;
+  /** Period (YYYY-MM) the ticket covers; omitted when unknown. */
+  period?: string | null;
 }
 
 export const CASH_METHOD_LABEL: Record<CashPaymentMethodId, string> = {
@@ -28,7 +30,7 @@ const formatExpiry = (iso: string) => {
   return date.toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
 };
 
-export const CashTicketCard: React.FC<CashTicketCardProps> = ({ ticket, amount }) => {
+export const CashTicketCard: React.FC<CashTicketCardProps> = ({ ticket, amount, period }) => {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const methodLabel = CASH_METHOD_LABEL[ticket.paymentMethodId] ?? ticket.paymentMethodId;
   const expiry = formatExpiry(ticket.expiresAt);
@@ -54,6 +56,10 @@ export const CashTicketCard: React.FC<CashTicketCardProps> = ({ ticket, amount }
           <p className="text-white font-bold text-lg">{methodLabel}</p>
         </div>
       </div>
+
+      {period && (
+        <p className="text-slate-300 text-sm font-bold">{`Cuota ${period}`}</p>
+      )}
 
       {typeof amount === 'number' && (
         <div>

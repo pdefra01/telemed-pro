@@ -14,6 +14,13 @@ interface PaymentsProps {
     user: Patient;
 }
 
+interface CashOwed {
+    period: string;
+    amount: number;
+}
+
+const formatCurrency = (value: number) => `$${value.toLocaleString('es-AR')}`;
+
 const PLAN_STATUS_LABEL: Record<Patient['planStatus'], string> = {
     active: 'Activo',
     pending: 'Pendiente',
@@ -44,6 +51,8 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
     const [hasLoadError, setHasLoadError] = useState(false);
     const [cashTicket, setCashTicket] = useState<CashTicket | null>(null);
     const [cashLoadingMethod, setCashLoadingMethod] = useState<CashPaymentMethodId | null>(null);
+    const [cashOwed, setCashOwed] = useState<CashOwed | null>(null);
+    const [cashTicketInfo, setCashTicketInfo] = useState<{ period: string | null; amount: number | null } | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -78,8 +87,28 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
             }
         };
 
+        // What the server would charge in cash (oldest issued invoice, else the
+        // window cuota). Best effort: any failure just hides the cash block.
+        const fetchCashOwed = async () => {
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                const token = session?.access_token;
+                if (!token) return;
+                const res = await fetch('/api/payments/cash-owed', {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+                const data = res?.ok ? await res.json().catch(() => null) : null;
+                const owed = data?.owed === true && typeof data.amount === 'number' && typeof data.period === 'string';
+                if (!cancelled) setCashOwed(owed ? { period: data.period, amount: data.amount } : null);
+            } catch (error) {
+                console.error('Error consultando el pago en efectivo:', error);
+                if (!cancelled) setCashOwed(null);
+            }
+        };
+
         setIsLoading(true);
         setHasLoadError(false);
+        fetchCashOwed();
         Promise.all([fetchBalance(), fetchMovements(), fetchInvoices()])
             .catch(() => {
                 if (!cancelled) setHasLoadError(true);
@@ -95,7 +124,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
         const subscription = notificationRepository.subscribeToNotifications(user.id, (notif) => {
             if (notif.type === 'success' && notif.link === '/payments') {
                 toast(notif.message, 'success');
-                Promise.all([fetchBalance(), fetchMovements(), fetchInvoices()]).catch(() => {});
+                Promise.all([fetchBalance(), fetchMovements(), fetchInvoices(), fetchCashOwed()]).catch(() => {});
             }
         });
 
@@ -153,11 +182,6 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
     // ticket for an invoice, so pressing this again (even after a reload) shows
     // the same ticket; nothing is persisted client-side.
     const handleCashPay = async (paymentMethodId: CashPaymentMethodId) => {
-        if (!pendingInvoice) {
-            toast('No encontramos una factura pendiente para regularizar. Contactá a soporte.', 'error');
-            return;
-        }
-
         setCashLoadingMethod(paymentMethodId);
         try {
             const { data: { session } } = await supabase.auth.getSession();
@@ -169,7 +193,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${token}`,
                 },
-                body: JSON.stringify({ invoiceId: pendingInvoice.id, paymentMethodId }),
+                body: JSON.stringify({ paymentMethodId }),
             });
 
             const data = await res.json().catch(() => ({}));
@@ -178,6 +202,10 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
             }
 
             setCashTicket(data.ticket);
+            setCashTicketInfo({
+                period: typeof data.period === 'string' ? data.period : null,
+                amount: typeof data.amount === 'number' ? data.amount : null,
+            });
         } catch (error: any) {
             console.error('Error al generar el pago en efectivo:', error);
             toast(error.message || 'Error al generar el pago en efectivo. Intentá nuevamente.', 'error');
@@ -306,40 +334,47 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                             </Button>
                         </div>
                     </div>
-
-                    <div className="bg-white/5 border border-white/10 rounded-[2rem] p-5 sm:p-8 space-y-4 w-full">
-                        <p className="text-white font-bold text-base sm:text-lg">Pagar en efectivo (Rapipago / Pago Fácil)</p>
-                        <p className="text-slate-400 text-sm">Generá un código y pagalo en cualquier sucursal mostrando tu celular.</p>
-                        <div className="flex flex-col sm:flex-row gap-3">
-                            <Button
-                                variant="secondary"
-                                onClick={() => handleCashPay('rapipago')}
-                                isLoading={cashLoadingMethod === 'rapipago'}
-                                disabled={!pendingInvoice || cashLoadingMethod !== null}
-                            >
-                                Rapipago
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                onClick={() => handleCashPay('pagofacil')}
-                                isLoading={cashLoadingMethod === 'pagofacil'}
-                                disabled={!pendingInvoice || cashLoadingMethod !== null}
-                            >
-                                Pago Fácil
-                            </Button>
-                        </div>
-                        {cashTicket && (
-                            <CashTicketCard ticket={cashTicket} amount={pendingInvoice?.totalAmount ?? null} />
-                        )}
-                    </div>
                     </>
-                ) : (
+                ) : cashOwed ? null : (
                     <div className="bg-emerald-500/5 backdrop-blur-xl border border-emerald-500/20 rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 shadow-xl text-center sm:text-left w-full">
                         <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center text-emerald-500 flex-shrink-0">
                             <CheckCircle size={20} />
                         </div>
                         <p className="text-emerald-400 font-bold text-base sm:text-lg uppercase tracking-[0.05em] sm:tracking-[0.1em] leading-relaxed">Tus pagos están al día. ¡Gracias por confiar en nosotros!</p>
                     </div>
+                )}
+
+                {!hasLoadError && cashOwed && (
+                <div className="bg-white/5 border border-white/10 rounded-[2rem] p-5 sm:p-8 space-y-4 w-full">
+                    <p className="text-white font-bold text-base sm:text-lg">Pagar en efectivo (Rapipago / Pago Fácil)</p>
+                    <p className="text-slate-300 text-sm font-bold">{`Cuota ${cashOwed.period}: ${formatCurrency(cashOwed.amount)}`}</p>
+                    <p className="text-slate-400 text-sm">Generá un código y pagalo en cualquier sucursal mostrando tu celular.</p>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                        <Button
+                            variant="secondary"
+                            onClick={() => handleCashPay('rapipago')}
+                            isLoading={cashLoadingMethod === 'rapipago'}
+                            disabled={cashLoadingMethod !== null}
+                        >
+                            Rapipago
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => handleCashPay('pagofacil')}
+                            isLoading={cashLoadingMethod === 'pagofacil'}
+                            disabled={cashLoadingMethod !== null}
+                        >
+                            Pago Fácil
+                        </Button>
+                    </div>
+                    {cashTicket && (
+                        <CashTicketCard
+                            ticket={cashTicket}
+                            amount={cashTicketInfo?.amount ?? cashOwed.amount}
+                            period={cashTicketInfo?.period ?? cashOwed.period}
+                        />
+                    )}
+                </div>
                 )}
 
                 {/* Transaction History - Modern List View */}

@@ -180,6 +180,14 @@ Los tickets se generan desde el servidor con la API de Pagos de Mercado Pago (mi
 
 Orden: primero la migración y después la app (los endpoints `/api/payments/cash-ticket` y `/api/adhesion/cash-ticket` usan la tabla nueva).
 
+**Pago en efectivo sin factura emitida** (el ticket y el link de efectivo ya no exigen una factura emitida; la factura se emite cuando se acredita el pago): hay **tres migraciones nuevas** que **deben aplicarse a producción, en este orden, antes de redeployar la app**:
+
+1. `supabase/migrations/20261127010000_cash_owed_cuota.sql` (función `cash_owed_cuota`: qué cuota debe el afiliado).
+2. `supabase/migrations/20261127020000_cash_period_payment.sql` (`post_cash_period_payment` y `claim_cash_payment_period_attempt`; `cash_payment_attempts` pasa a admitir un destino por afiliado y período).
+3. `supabase/migrations/20261127030000_cash_link_period_notifications.sql` (**modifica `cash_link_notifications`, tabla que ya está en producción**: `invoice_id` pasa a admitir nulos y se agrega la columna `period`; además `list_cash_link_candidates` y las funciones de envío por período).
+
+Usar `npx supabase db push --linked --dry-run`, confirmar que solo esas tres migraciones están pendientes y después `--yes`. Luego redeployar la app en Coolify. Sin variables nuevas y sin cambios en edge functions.
+
 **Envío del link de efectivo** (botón de asesores/administradores y envío automático del ciclo mensual): hay una **migración nueva**, `supabase/migrations/20261126010000_cash_link_notifications.sql` (tabla `cash_link_notifications` y funciones `claim_cash_link_notification` / `finish_cash_link_notification`), que **debe aplicarse a producción antes de redeployar la app** (`npx supabase db push --linked --dry-run`, confirmar que solo esa migración está pendiente y después `--yes`). Los endpoints `/api/advisor/affiliates/:id/send-cash-link`, `/api/affiliates/:id/send-cash-link` y `/api/admin/billing/send-cash-links` usan esa tabla. No hay variables nuevas (se reutilizan el SMTP y WAHA) ni cambios en edge functions.
 
 ---
