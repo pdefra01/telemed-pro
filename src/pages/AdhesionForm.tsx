@@ -244,12 +244,14 @@ export const AdhesionForm: React.FC = () => {
 
   const [plan, setPlan] = useState<{
     kind: PlanKind;
+    individualPlanId: string | null;
     familiarOption: FamiliarOption;
     standardMethod: string;
     paymentDetail: string;
     preferredBillingDay: number;
   }>({
     kind: 'familiar',
+    individualPlanId: null,
     familiarOption: 'card_debit',
     standardMethod: 'transfer',
     paymentDetail: 'Tarjeta de Crédito Visa',
@@ -262,8 +264,10 @@ export const AdhesionForm: React.FC = () => {
     offeredPlans.find(p => p.planKind === kind && p.paymentOption === option) ?? null;
 
   const paymentOption: FamiliarOption = plan.kind === 'individual' ? 'standard' : plan.familiarOption;
-  const selectedPlan = findOffered(plan.kind, paymentOption);
-  const individualPlan = findOffered('individual', 'standard');
+  // Several Individual plans can be on sale at once (base + Plus): each is its own card.
+  const individualPlans = offeredPlans.filter(p => p.planKind === 'individual' && p.paymentOption === 'standard');
+  const individualPlan = individualPlans.find(p => p.id === plan.individualPlanId) ?? individualPlans[0] ?? null;
+  const selectedPlan = plan.kind === 'individual' ? individualPlan : findOffered(plan.kind, paymentOption);
   const standardFamiliarPlan = findOffered('familiar', 'standard');
   const cardDebitPlan = findOffered('familiar', 'card_debit');
   const prepaid6Plan = findOffered('familiar', 'prepaid_6');
@@ -273,7 +277,7 @@ export const AdhesionForm: React.FC = () => {
   const coverageMonths = (p: Plan | null) => (p ? p.paidMonths + p.bonusMonths : undefined);
 
   const maxFamilyMembersCount = plan.kind === 'individual' ? 0 : (selectedPlan?.maxFamilyMembers ?? 4);
-  const planDisplayName = plan.kind === 'individual' ? 'Plan Individual' : 'Plan Familiar';
+  const planDisplayName = plan.kind === 'individual' ? (individualPlan?.planTier === 'plus' ? individualPlan.name : 'Plan Individual') : 'Plan Familiar';
 
   const submittedPaymentMethod =
     plan.kind === 'individual' ? 'monthly' : plan.familiarOption === 'standard' ? plan.standardMethod : plan.familiarOption;
@@ -291,6 +295,10 @@ export const AdhesionForm: React.FC = () => {
     return 'Pago anticipado';
   })();
 
+  const selectIndividualPlan = (planId: string | null) => {
+    setPlan(prev => ({ ...prev, kind: 'individual', individualPlanId: planId }));
+    setFamilyMembers([]);
+  };
   const selectPlanKind = (kind: PlanKind) => {
     setPlan(prev => ({ ...prev, kind }));
     if (kind === 'individual') setFamilyMembers([]);
@@ -779,6 +787,7 @@ export const AdhesionForm: React.FC = () => {
         discovery_other: medical.discoveryOther,
         preferred_contact_time: medical.preferredContactTime,
         plan_type: plan.kind,
+        plan_id: plan.kind === 'individual' ? individualPlan?.id : undefined,
         payment_method: submittedPaymentMethod,
         payment_detail: submittedPaymentDetail,
         preferred_billing_day: plan.preferredBillingDay,
@@ -1162,27 +1171,34 @@ export const AdhesionForm: React.FC = () => {
 
             {/* Plan selector */}
             <label className="block text-slate-400 text-xs font-bold uppercase mb-4">Plan</label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-              <button
-                type="button"
-                aria-pressed={plan.kind === 'individual'}
-                onClick={() => selectPlanKind('individual')}
-                className={`text-left border rounded-3xl p-6 cursor-pointer transition-all flex flex-col justify-between ${
-                  plan.kind === 'individual'
-                    ? 'border-emerald-400 bg-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.1)]'
-                    : 'border-white/10 bg-white/5 hover:bg-white/10'
-                }`}
-              >
-                <div>
-                  <h4 className="font-bold text-white text-base">Plan Individual</h4>
-                  <p className="text-slate-400 text-xs mt-1">Cobertura para el titular. Mes a mes, sin permanencia.</p>
-                  <p className="text-emerald-400 text-xs font-semibold mt-2">Consultas ilimitadas</p>
-                </div>
-                <div className="mt-6 flex justify-between items-end">
-                  <span className="text-xs text-slate-500 font-semibold">Mensual</span>
-                  <span className="text-xl font-bold text-white">{formatCurrency(individualPlan?.monthlyCost)} <span className="text-xs font-normal text-slate-400">/ mes</span></span>
-                </div>
-              </button>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+              {(individualPlans.length ? individualPlans : [null]).map((ip, idx) => {
+                const isPlus = ip?.planTier === 'plus';
+                const selected = plan.kind === 'individual' && (ip === null || individualPlan?.id === ip.id);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => selectIndividualPlan(ip?.id ?? null)}
+                    className={`text-left border rounded-3xl p-6 cursor-pointer transition-all flex flex-col justify-between ${
+                      selected
+                        ? 'border-emerald-400 bg-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.1)]'
+                        : 'border-white/10 bg-white/5 hover:bg-white/10'
+                    }`}
+                  >
+                    <div>
+                      <h4 className="font-bold text-white text-base">{isPlus ? ip!.name : 'Plan Individual'}</h4>
+                      <p className="text-slate-400 text-xs mt-1">Cobertura para el titular. Mes a mes, sin permanencia.</p>
+                      <p className="text-emerald-400 text-xs font-semibold mt-2">Consultas ilimitadas</p>
+                    </div>
+                    <div className="mt-6 flex justify-between items-end">
+                      <span className="text-xs text-slate-500 font-semibold">Mensual</span>
+                      <span className="text-xl font-bold text-white">{formatCurrency(ip?.monthlyCost)} <span className="text-xs font-normal text-slate-400">/ mes</span></span>
+                    </div>
+                  </button>
+                );
+              })}
 
               <button
                 type="button"

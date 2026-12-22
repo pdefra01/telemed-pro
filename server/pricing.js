@@ -31,7 +31,20 @@ async function findDefaultPlan(supabaseAdmin) {
  * ('individual' | 'familiar', case-insensitive) or, for legacy requests, a
  * plan NAME whose plan_kind decides the kind. Falls back to the default plan.
  */
-export async function resolveSellablePlan(supabaseAdmin, { planType, paymentMethod } = {}) {
+export async function resolveSellablePlan(supabaseAdmin, { planType, paymentMethod, planId } = {}) {
+  // An explicit plan id wins while that plan is still offered: several plans of
+  // the same kind can be on sale at once (e.g. Individual and Individual Plus).
+  if (planId) {
+    const { data: chosen } = await supabaseAdmin
+      .from('plans')
+      .select(PLAN_COLUMNS)
+      .eq('id', planId)
+      .eq('is_offered', true)
+      .limit(1)
+      .maybeSingle();
+    if (chosen) return chosen;
+  }
+
   const requested = (planType || '').trim();
   const lowered = requested.toLowerCase();
   let kind = lowered === 'individual' || lowered === 'familiar' ? lowered : null;

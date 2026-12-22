@@ -234,7 +234,7 @@ export async function createAdhesionCashTicket(ctx, { adhesionRequestId, payment
   try {
     const { data: request, error: fetchError } = await supabaseAdmin
       .from('adhesion_requests')
-      .select('titular_email, titular_phone, titular_first_name, titular_last_name, titular_name, titular_dni, plan_type, payment_method, payment_status')
+      .select('titular_email, titular_phone, titular_first_name, titular_last_name, titular_name, titular_dni, plan_type, plan_id, payment_method, payment_status')
       .eq('id', adhesionRequestId)
       .single();
     if (fetchError || !request) {
@@ -242,7 +242,7 @@ export async function createAdhesionCashTicket(ctx, { adhesionRequestId, payment
       return fail(404, 'No se encontró la solicitud de adhesión.');
     }
 
-    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method });
+    const plan = await resolveSellablePlan(supabaseAdmin, { planType: request.plan_type, paymentMethod: request.payment_method, planId: request.plan_id });
     if (!plan) {
       console.error('[adhesion/cash-ticket] No plan resolved for adhesion', adhesionRequestId);
       return fail(500, 'No se pudo resolver el plan de la solicitud.');

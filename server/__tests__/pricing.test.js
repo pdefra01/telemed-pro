@@ -34,6 +34,7 @@ function createStub(tables) {
 
 const PLANS = [
   { id: 'p-ind', name: 'Individual', plan_kind: 'individual', payment_option: 'standard', is_offered: true, is_default: true, monthly_cost: 14999, advisor_commission_amount: 7500 },
+  { id: 'p-plus', name: 'Individual Plus', plan_kind: 'individual', payment_option: 'standard', plan_tier: 'plus', is_offered: true, monthly_cost: 20000, advisor_commission_amount: 7500 },
   { id: 'p-fam', name: 'Familiar', plan_kind: 'familiar', payment_option: 'standard', is_offered: true, monthly_cost: 49999, advisor_commission_amount: 25000 },
   { id: 'p-card', name: 'Familiar Tarjeta', plan_kind: 'familiar', payment_option: 'card_debit', is_offered: true, monthly_cost: 39999, advisor_commission_amount: 25000 },
   { id: 'p-s6', name: 'Familiar Semestral', plan_kind: 'familiar', payment_option: 'prepaid_6', is_offered: true, monthly_cost: 39999, advisor_commission_amount: 30000 },
@@ -65,6 +66,17 @@ describe('paymentOptionFor', () => {
 });
 
 describe('resolveSellablePlan', () => {
+  it('selects an offered plan by its id when one is given (two Individual plans coexist)', async () => {
+    const stub = createStub({ plans: plansTable });
+    const plan = await resolveSellablePlan(stub, { planType: 'individual', paymentMethod: 'mercadopago', planId: 'p-plus' });
+    expect(plan.id).toBe('p-plus');
+    expect(plan.monthly_cost).toBe(20000);
+  });
+  it('ignores a planId that is not offered and falls back to the kind lookup', async () => {
+    const stub = createStub({ plans: plansTable });
+    const plan = await resolveSellablePlan(stub, { planType: 'individual', paymentMethod: 'mercadopago', planId: 'p-old' });
+    expect(plan.id).toBe('p-ind');
+  });
   it('selects the offered plan by kind (trimmed, case-insensitive) and option', async () => {
     const stub = createStub({ plans: plansTable });
     const plan = await resolveSellablePlan(stub, { planType: '  FAMILIAR ', paymentMethod: 'prepaid_6' });

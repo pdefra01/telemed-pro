@@ -21,6 +21,8 @@ export interface AdhesionRequest {
   discovery_other?: string;
   preferred_contact_time?: string;
   plan_type?: string;
+  /** Plan the applicant chose; needed when several plans of one kind are offered. */
+  plan_id?: string;
   payment_method: string;
   payment_detail?: string;
   family_members?: any[];
@@ -188,6 +190,7 @@ export class AdhesionRepository {
         discovery_other: data.discovery_other || null,
         preferred_contact_time: data.preferred_contact_time || null,
         plan_type: data.plan_type || 'Plan Familiar',
+        plan_id: data.plan_id || null,
         payment_method: data.payment_method,
         payment_detail: data.payment_detail || null,
         family_members: data.family_members || [],
