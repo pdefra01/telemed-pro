@@ -2005,7 +2005,11 @@ describe('handlePaymentSettlement: cash payment without invoice (reference affil
   const periodCalls = (db) => db.rpc.mock.calls.filter(([n]) => n === 'post_cash_period_payment');
   const auditArgs = (db) => db.rpc.mock.calls.filter(([n]) => n === 'record_mercadopago_payment_audit_event').map(([, a]) => a);
   const posted = { posted: true, movement_id: 'mv-9', invoice_id: 'inv-9', invoice_created: true, invoice_status: 'paid', coverage_extended: false, deferred_reason: null };
-  const stubWith = (result) => createSupabaseStub({
+  // The period branch now verifies the cash attempt of the payment first, so
+  // every stub provides it (equal amount by default) unless a test overrides it.
+  const attemptRow = { amount: 14999.5, profile_id: 'profile-9', period: '2026-12', status: 'pending' };
+  const stubWith = (result, attempt = { data: attemptRow, error: null }) => createSupabaseStub({
+    tables: { cash_payment_attempts: { maybeSingle: async () => attempt } },
     rpcResults: { post_cash_period_payment: result, record_mercadopago_payment_audit_event: { data: null, error: null } },
   });
 
@@ -2071,6 +2075,70 @@ describe('handlePaymentSettlement: cash payment without invoice (reference affil
     expect(out).toMatchObject({ outcome: 'rpc_error', posted: false });
     expect(classifyPaymentSettlementOutcome(out)).toBe('still_pending');
     expect(auditArgs(db)).toEqual([expect.objectContaining({ p_outcome: 'rpc_error', p_resolution_state: 'pending', p_profile_id: 'profile-9' })]);
+  });
+
+  describe('amount / attempt verification (fail closed)', () => {
+    const run = (db, payment = approved) => handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: '9001' });
+
+    it('an approved attempt (already synced) with equal amount posts once', async () => {
+      const db = stubWith({ data: posted, error: null }, { data: { ...attemptRow, status: 'approved' }, error: null });
+      expect(await run(db)).toMatchObject({ outcome: 'posted', posted: true });
+      expect(periodCalls(db)).toHaveLength(1);
+    });
+
+    it('a higher paid amount still posts, with the paid amount', async () => {
+      const db = stubWith({ data: posted, error: null });
+      const result = await run(db, { ...approved, transaction_amount: 20000 });
+      expect(result).toMatchObject({ outcome: 'posted', posted: true });
+      expect(periodCalls(db)[0][1]).toMatchObject({ p_amount: 20000 });
+    });
+
+    it('float noise on an equal amount does not defer (compared in cents)', async () => {
+      const db = stubWith({ data: posted, error: null }, { data: { ...attemptRow, amount: '14999.50' }, error: null });
+      expect(await run(db, { ...approved, transaction_amount: 14999.499999999998 })).toMatchObject({ outcome: 'posted' });
+    });
+
+    it('a lower amount defers as amount_mismatch and never calls the RPC', async () => {
+      const db = stubWith({ data: posted, error: null });
+      const sendPaymentReceipt = vi.fn();
+      const result = await handlePaymentSettlement({ supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue({ ...approved, transaction_amount: 100 }), sendPaymentReceipt }, { paymentId: '9001' });
+      expect(result).toMatchObject({ outcome: 'period_deferred', posted: false, detail: 'amount_mismatch' });
+      expect(classifyPaymentSettlementOutcome(result)).toBe('needs_admin');
+      expect(periodCalls(db)).toHaveLength(0);
+      expect(sendPaymentReceipt).not.toHaveBeenCalled();
+      expect(auditArgs(db)).toEqual([expect.objectContaining({
+        p_outcome: 'period_deferred', p_detail: 'amount_mismatch', p_resolution_state: 'needs_admin', p_profile_id: 'profile-9', p_amount: 100,
+      })]);
+    });
+
+    it.each([
+      ['no attempt row', { data: null, error: null }],
+      ['an attempt of another profile', { data: { ...attemptRow, profile_id: 'other' }, error: null }],
+      ['an attempt of another period', { data: { ...attemptRow, period: '2026-11' }, error: null }],
+      ['a rejected attempt', { data: { ...attemptRow, status: 'rejected' }, error: null }],
+    ])('%s defers as no_attempt and never calls the RPC', async (_l, attempt) => {
+      const db = stubWith({ data: posted, error: null }, attempt);
+      const result = await run(db);
+      expect(result).toMatchObject({ outcome: 'period_deferred', posted: false, detail: 'no_attempt' });
+      expect(classifyPaymentSettlementOutcome(result)).toBe('needs_admin');
+      expect(periodCalls(db)).toHaveLength(0);
+      expect(auditArgs(db)).toEqual([expect.objectContaining({ p_outcome: 'period_deferred', p_detail: 'no_attempt', p_resolution_state: 'needs_admin' })]);
+    });
+
+    it.each([
+      ['a query error', async () => ({ data: null, error: { message: 'db down' } })],
+      ['a thrown query', async () => { throw new Error('boom'); }],
+    ])('%s is audited retryable, never throws and never posts', async (_l, maybeSingle) => {
+      const db = createSupabaseStub({
+        tables: { cash_payment_attempts: { maybeSingle } },
+        rpcResults: { post_cash_period_payment: { data: posted, error: null }, record_mercadopago_payment_audit_event: { data: null, error: null } },
+      });
+      const result = await run(db);
+      expect(result).toMatchObject({ outcome: 'rpc_error', posted: false });
+      expect(classifyPaymentSettlementOutcome(result)).toBe('still_pending');
+      expect(periodCalls(db)).toHaveLength(0);
+      expect(auditArgs(db)).toEqual([expect.objectContaining({ p_outcome: 'rpc_error', p_resolution_state: 'pending', p_profile_id: 'profile-9' })]);
+    });
   });
 
   it.each(['pending', 'in_process', 'rejected', 'cancelled'])('%s is only audited, never posted', async (status) => {

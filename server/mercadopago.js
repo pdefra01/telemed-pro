@@ -580,6 +580,51 @@ async function handleCashPeriodPayment(ctx, payment, { profileId, period, extern
     return error ? error.message : null;
   };
 
+  // Fail closed: the paid amount must cover the amount the cash ticket of this
+  // payment was issued for, and the attempt must belong to this profile+period.
+  let attempt = null;
+  let attemptError = null;
+  try {
+    ({ data: attempt, error: attemptError } = (await supabaseAdmin
+      .from('cash_payment_attempts')
+      .select('amount, profile_id, period, status')
+      .eq('mp_payment_id', mpResourceId)
+      .maybeSingle()) || {});
+  } catch (err) {
+    attemptError = { message: err?.message || String(err) };
+  }
+  if (attemptError) {
+    const auditError = await audit({
+      invoice_id: null,
+      outcome: 'rpc_error',
+      detail: `attempt_lookup_failed: ${attemptError.message}`,
+      resolution_state: 'pending',
+    });
+    return { outcome: 'rpc_error', posted: false, detail: attemptError.message, auditError };
+  }
+  const deferPeriod = async (detail) => {
+    const auditError = await audit({
+      invoice_id: null,
+      outcome: 'period_deferred',
+      detail,
+      resolution_state: 'needs_admin',
+    });
+    return { outcome: 'period_deferred', posted: false, detail, auditError };
+  };
+  if (
+    !attempt
+    || attempt.profile_id !== profileId
+    || attempt.period !== period
+    || !['pending', 'approved'].includes(attempt.status)
+  ) {
+    return deferPeriod('no_attempt');
+  }
+  const paidCents = Math.round(Number(payment.transaction_amount) * 100);
+  const expectedCents = Math.round(Number(attempt.amount) * 100);
+  if (!Number.isFinite(paidCents) || !Number.isFinite(expectedCents) || paidCents < expectedCents) {
+    return deferPeriod('amount_mismatch');
+  }
+
   let rpcResult;
   let rpcError;
   try {
