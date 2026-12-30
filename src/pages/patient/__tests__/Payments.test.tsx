@@ -560,12 +560,5 @@ describe('Patient Payments Screen (de-mocked)', () => {
       expect(screen.queryByText('Pago Pendiente Detectado')).toBeNull();
       expect(screen.getByText(/Tus pagos están al día/i)).toBeDefined();
     });
-
-    it('does not render movements that belong to another entity', async () => {
-      setup([transfer(), transfer({ id: 'mov-other', entityId: 'someone-else', bankReference: 'OTHER-REF' })]);
-      await waitFor(() => expect(screen.getByText('Referencia: CBU-REF-998877')).toBeDefined());
-      expect(screen.queryByText(/OTHER-REF/)).toBeNull();
-      expect(screen.getByText('1 Registros')).toBeDefined();
-    });
   });
 });

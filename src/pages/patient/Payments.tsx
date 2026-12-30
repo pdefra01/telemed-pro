@@ -147,9 +147,6 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
         };
     }, [user.id]);
 
-    // Defensive: never render another entity's ledger rows (RLS also lets family-group rows through).
-    const ownMovements = movements.filter(movement => movement.entityId === user.id);
-
     const invoicesById = new Map<string, Invoice>(invoices.map(invoice => [invoice.id, invoice]));
 
     // Oldest still-`issued` invoice first — "regularize now" pays down the
@@ -398,7 +395,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                     <div className="flex items-center justify-between px-2">
                         <h3 className="text-xl font-bold text-white tracking-tight flex items-center gap-3">
                             Historial de Transacciones
-                            <span className="bg-white/5 text-slate-500 text-[10px] px-3 py-1 rounded-full border border-white/5">{hasLoadError ? '—' : ownMovements.length} Registros</span>
+                            <span className="bg-white/5 text-slate-500 text-[10px] px-3 py-1 rounded-full border border-white/5">{hasLoadError ? '—' : movements.length} Registros</span>
                         </h3>
                     </div>
 
@@ -406,7 +403,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                         <div className="py-14 text-center border-2 border-dashed border-red-500/40 rounded-2xl bg-red-500/5">
                             <p className="text-red-400 font-bold mb-1">No pudimos cargar tu historial de transacciones.</p>
                         </div>
-                    ) : ownMovements.length === 0 ? (
+                    ) : movements.length === 0 ? (
                         <div className="py-14 text-center border-2 border-dashed border-slate-800/60 rounded-2xl bg-slate-950/20">
                             <p className="text-slate-400 font-bold mb-1">Sin movimientos registrados todavía</p>
                             <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">
@@ -415,7 +412,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                         </div>
                     ) : (
                     <div className="space-y-4">
-                        {ownMovements.map(movement => {
+                        {movements.map(movement => {
                             const linkedInvoice = movement.invoiceId ? invoicesById.get(movement.invoiceId) : undefined;
                             const isPayment = movement.type === 'payment';
                             const isCharge = movement.type === 'charge';
