@@ -11,6 +11,7 @@ import { medicalRecordRepository } from '../../repositories/MedicalRecordReposit
 import { prescriptionRepository } from '../../repositories/PrescriptionRepository';
 import { medicalDocumentRepository } from '../../repositories/MedicalDocumentRepository';
 import { affiliateRepository } from '../../repositories/AffiliateRepository';
+import { accountMovementRepository } from '../../repositories/AccountMovementRepository';
 import { familyMemberRepository } from '../../repositories/FamilyMemberRepository';
 import { NotificationBell } from '../../components/dashboard/NotificationBell';
 import { NotificationListener } from '../../components/dashboard/NotificationListener';
@@ -39,8 +40,10 @@ interface QuotaStatus {
  * Resuelve el estilo y la etiqueta del badge de cupo de consultas a partir del
  * estado devuelto por `getConsultationQuotaStatus`. Sin plan asignado y planes
  * ilimitados tienen su propia presentación explícita (nunca un número inventado).
+ * `hasRegisteredPayment`: el titular sin ventana de cobertura ya tiene un pago propio
+ * registrado en su cuenta (p. ej. transferencia); solo afecta a ese caso.
  */
-export function getQuotaBadgeContent(quotaStatus: QuotaStatus): { className: string; label: string } {
+export function getQuotaBadgeContent(quotaStatus: QuotaStatus, hasRegisteredPayment = false): { className: string; label: string } {
     if (!quotaStatus.hasPlan) {
         return {
             className: 'bg-slate-500/10 border-slate-500/30 text-slate-300',
@@ -58,6 +61,12 @@ export function getQuotaBadgeContent(quotaStatus: QuotaStatus): { className: str
     // Finite plan with no total: its coverage window was never opened (e.g. débito
     // automático before the first charge). There is no cap to show, never "x/null".
     if (quotaStatus.totalBonified === null) {
+        if (hasRegisteredPayment) {
+            return {
+                className: 'bg-teal-500/10 border-teal-500/30 text-teal-300',
+                label: 'Pago registrado',
+            };
+        }
         return {
             className: 'bg-slate-500/10 border-slate-500/30 text-slate-300',
             label: 'Primer débito/pago pendiente',
@@ -93,6 +102,7 @@ const PatientDashboard: React.FC<Props> = ({ user }) => {
     const [recentPrescriptions, setRecentPrescriptions] = useState<Prescription[]>([]);
     const [isLoadingPrescriptions, setIsLoadingPrescriptions] = useState(true);
     const [quotaStatus, setQuotaStatus] = useState<QuotaStatus | null>(null);
+    const [hasRegisteredPayment, setHasRegisteredPayment] = useState(false);
     const [familyMembers, setFamilyMembers] = useState<any[]>([]);
     const [selectedFamilyMemberId, setSelectedFamilyMemberId] = useState<string>('');
     // Who is attended in the consultation being booked ('' = the titular).
@@ -159,6 +169,17 @@ const PatientDashboard: React.FC<Props> = ({ user }) => {
             }
         };
 
+        // Best effort: a failed load keeps the previous badge, never blocks the dashboard.
+        const fetchRegisteredPayment = async () => {
+            try {
+                const movements = await accountMovementRepository.getMovements(user.id);
+                setHasRegisteredPayment(movements.some(m => m.type === 'payment'));
+            } catch (error) {
+                console.error("Error cargando pagos registrados:", error);
+                setHasRegisteredPayment(false);
+            }
+        };
+
         const fetchFamily = async () => {
             try {
                 let groupId = user.familyGroupId;
@@ -178,6 +199,7 @@ const PatientDashboard: React.FC<Props> = ({ user }) => {
         fetchRecentRecords();
         fetchRecentPrescriptions();
         fetchQuotaStatus();
+        fetchRegisteredPayment();
         fetchFamily();
     }, [user.id, refreshKey]);
 
@@ -377,7 +399,7 @@ const PatientDashboard: React.FC<Props> = ({ user }) => {
                                 <span className="text-xs font-semibold text-emerald-400">Sistema Operativo</span>
                             </div>
                             {quotaStatus && (() => {
-                                const badge = getQuotaBadgeContent(quotaStatus);
+                                const badge = getQuotaBadgeContent(quotaStatus, hasRegisteredPayment);
                                 return (
                                     <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border shadow-sm ${badge.className}`}>
                                         <span className="text-xs font-semibold">{badge.label}</span>
