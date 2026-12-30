@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { RECEIPT_POS_PREFIX } from './AffiliateLedgerModal';
 import {
   DollarSign, Download, FileText, Filter,
@@ -13,6 +13,7 @@ import { PdfService } from '../../services/PdfService';
 import { accountingService } from '../../services/AccountingService';
 import { billingService } from '../../services/BillingService';
 import { financialService } from '../../services/FinancialService';
+import { billingCyclePeriod, shouldShowCycleReminder } from '../../utils/billingCycleReminder';
 import { Invoice, OperatingExpense, PLSummary, PaymentSubscription, ReconciliationSummary } from '../../types';
 
 /**
@@ -106,6 +107,10 @@ const OCCBilling: React.FC = () => {
   // S4: the cash link send after the monthly cycle is on by default; the admin can opt out.
   const [sendCashLinksAfterCycle, setSendCashLinksAfterCycle] = useState(true);
 
+  // Monthly-cycle reminder (S10): null = unknown (still loading or failed) -> banner hidden.
+  const [hasCycleRun, setHasCycleRun] = useState<boolean | null>(null);
+  const processCycleButtonRef = useRef<HTMLButtonElement>(null);
+
   // P&L States
   const [plPeriod, setPlPeriod] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
   const [plSummary, setPlSummary] = useState<PLSummary | null>(null);
@@ -126,6 +131,16 @@ const OCCBilling: React.FC = () => {
       console.error("Error loading invoices", error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /** Never blocks the page: a failed read leaves the state unknown and the banner hidden. */
+  const loadCycleRunStatus = async () => {
+    try {
+      setHasCycleRun(await billingService.hasCycleRunForPeriod(billingCyclePeriod(new Date())));
+    } catch (error) {
+      console.error('Error loading billing cycle runs', error);
+      setHasCycleRun(null);
     }
   };
 
@@ -203,6 +218,7 @@ const OCCBilling: React.FC = () => {
       loadInvoices();
       loadFailedDebits();
       loadUnreconciledCount();
+      loadCycleRunStatus();
     } else {
       loadPLData();
     }
@@ -255,7 +271,7 @@ Atención: el ciclo se completó, pero no se pudieron enviar los links de efecti
       }
 
       alert(message);
-      await Promise.all([loadInvoices(), loadUnreconciledCount(), loadFailedDebits()]);
+      await Promise.all([loadInvoices(), loadUnreconciledCount(), loadFailedDebits(), loadCycleRunStatus()]);
     } catch (error) {
       console.error("Error en ciclo de facturación", error);
       alert("Error al procesar el ciclo.");
@@ -399,6 +415,24 @@ Atención: el ciclo se completó, pero no se pudieron enviar los links de efecti
 
       {activeTab === 'billing' ? (
         <>
+          {hasCycleRun !== null && shouldShowCycleReminder({ now, hasRunForPeriod: hasCycleRun }) && (
+            <div role="alert" className="flex items-center justify-between gap-4 flex-wrap px-5 py-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300">
+              <div className="flex items-center space-x-3">
+                <AlertCircle size={18} />
+                <span className="text-sm font-bold">Todavía no corriste el ciclo de facturación de {currentPeriodStr}.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  processCycleButtonRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+                  processCycleButtonRef.current?.focus();
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-200 text-xs font-bold hover:bg-amber-500/30 transition-all"
+              >
+                Ir a Procesar Ciclo Mensual
+              </button>
+            </div>
+          )}
           {/* Action Buttons for Billing */}
           <div className="flex justify-between items-center gap-4 flex-wrap">
             {/* Unreconciled-payments badge (design-appendix D-H) — a
@@ -435,6 +469,7 @@ Atención: el ciclo se completó, pero no se pudieron enviar los links de efecti
                 <span>Conciliar Pagos</span>
               </button>
               <button
+                ref={processCycleButtonRef}
                 onClick={handleProcessCycle}
                 disabled={isLoading}
                 className="flex items-center space-x-2 px-6 py-3 bg-white/5 border border-white/10 text-white rounded-2xl font-bold text-sm hover:bg-white/10 transition-all"

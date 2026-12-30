@@ -6,6 +6,7 @@ import { invoiceRepository } from '../../repositories/InvoiceRepository';
 import { taxRepository } from '../../repositories/TaxRepository';
 import { planRepository } from '../../repositories/PlanRepository';
 import { accountMovementRepository } from '../../repositories/AccountMovementRepository';
+import { billingCycleRunRepository } from '../../repositories/BillingCycleRunRepository';
 
 vi.mock('../supabase', () => ({
   supabase: { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'tok-1' } } }) } },
@@ -49,6 +50,20 @@ vi.mock('../../repositories/AccountMovementRepository', () => ({
     postBillingCharge: vi.fn(),
     postPaymentMovement: vi.fn(),
     registerManualPayment: vi.fn(),
+  },
+}));
+
+vi.mock('../../repositories/BillingCycleRunRepository', () => ({
+  billingCycleRunRepository: {
+    record: vi.fn(),
+    hasRunForPeriod: vi.fn(),
+  },
+}));
+
+vi.mock('../../repositories/BillingCycleRunRepository', () => ({
+  billingCycleRunRepository: {
+    record: vi.fn(),
+    hasRunForPeriod: vi.fn(),
   },
 }));
 
@@ -414,5 +429,57 @@ describe('BillingService.registerManualPayment (manual-transfer-payment S1, S4, 
     expect(result.deferredReason).toBe(reason);
     expect(result.coverageExtended).toBe(false);
     expect(result.posted).toBe(patch.posted);
+  });
+});
+
+describe('BillingService billing cycle run record (manual-transfer-payment S10)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(agreementRepository.getAll).mockResolvedValue([]);
+    vi.mocked(affiliateRepository.getAllAffiliates).mockResolvedValue([]);
+    vi.mocked(affiliateRepository.getDirectAffiliates).mockResolvedValue([]);
+    vi.mocked(affiliateRepository.getCoverageWindowsForBilling).mockResolvedValue(new Map());
+    vi.mocked(affiliateRepository.getActiveAdvisorFamilyGroupIds).mockResolvedValue(new Set());
+    vi.mocked(affiliateRepository.getAffiliateCancellations).mockResolvedValue(new Map());
+    vi.mocked(invoiceRepository.getAll).mockResolvedValue([]);
+    vi.mocked(taxRepository.getAll).mockResolvedValue([]);
+    vi.mocked(planRepository.getAll).mockResolvedValue([]);
+    vi.mocked(billingCycleRunRepository.record).mockResolvedValue(undefined);
+  });
+
+  it('records the run with the period and a summary after the cycle completes, even when it invoiced nothing', async () => {
+    const result = await billingService.runMonthlyBillingCycle('2026-07');
+
+    expect(result.processedIndividuals).toBe(0);
+    expect(billingCycleRunRepository.record).toHaveBeenCalledTimes(1);
+    expect(billingCycleRunRepository.record).toHaveBeenCalledWith('2026-07', {
+      processedAgreements: 0,
+      processedIndividuals: 0,
+      totalAmount: 0,
+      skippedNoWindow: 0,
+    });
+  });
+
+  it('does not record when the cycle throws', async () => {
+    vi.mocked(planRepository.getAll).mockRejectedValue(new Error('boom'));
+
+    await expect(billingService.runMonthlyBillingCycle('2026-07')).rejects.toThrow('boom');
+    expect(billingCycleRunRepository.record).not.toHaveBeenCalled();
+  });
+
+  it('still returns the cycle result when recording the run fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(billingCycleRunRepository.record).mockRejectedValue(new Error('rls'));
+
+    const result = await billingService.runMonthlyBillingCycle('2026-07');
+
+    expect(result).toEqual({ processedAgreements: 0, processedIndividuals: 0, totalAmount: 0, skippedNoWindow: [] });
+  });
+
+  it('hasCycleRunForPeriod reads the recorded runs of the period', async () => {
+    vi.mocked(billingCycleRunRepository.hasRunForPeriod).mockResolvedValue(true);
+
+    await expect(billingService.hasCycleRunForPeriod('2026-07')).resolves.toBe(true);
+    expect(billingCycleRunRepository.hasRunForPeriod).toHaveBeenCalledWith('2026-07');
   });
 });
