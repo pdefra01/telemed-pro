@@ -158,6 +158,40 @@ describe('AccountMovementRepository', () => {
     });
   });
 
+  describe('getMovements', () => {
+    const chain = (rows: any[]) => {
+      const order = vi.fn().mockResolvedValue({ data: rows, error: null });
+      const eq2 = vi.fn().mockReturnValue({ order });
+      const eq1 = vi.fn().mockReturnValue({ eq: eq2 });
+      const select = vi.fn().mockReturnValue({ eq: eq1 });
+      vi.mocked(supabase.from).mockReturnValue({ select } as any);
+      return { select, eq1, eq2 };
+    };
+    const row = (extra: Record<string, any> = {}) => ({
+      id: 'm1', entity_type: 'affiliate', entity_id: 'aff-1', type: 'payment', amount: '14999',
+      external_ref: 'payment:transfer:aff-1:2026-12', invoice_id: 'inv-1', source: 'transferencia',
+      created_at: '2026-12-20T15:00:00Z', ...extra,
+    });
+
+    it('maps paid_at and bank_reference to paidAt/bankReference', async () => {
+      const q = chain([row({ paid_at: '2026-12-05T02:00:00Z', bank_reference: 'REF-1' })]);
+      const result = await accountMovementRepository.getMovements('aff-1');
+      expect(supabase.from).toHaveBeenCalledWith('affiliate_account_movements');
+      expect(q.eq2).toHaveBeenCalledWith('entity_id', 'aff-1');
+      expect(result[0].paidAt).toBe('2026-12-05T02:00:00Z');
+      expect(result[0].bankReference).toBe('REF-1');
+      expect(result[0].createdAt).toBe('2026-12-20T15:00:00Z');
+      expect(result[0].amount).toBe(14999);
+    });
+
+    it('maps rows without the new columns to null (never undefined)', async () => {
+      chain([row()]);
+      const result = await accountMovementRepository.getMovements('aff-1');
+      expect(result[0].paidAt).toBeNull();
+      expect(result[0].bankReference).toBeNull();
+    });
+  });
+
   describe('getPaymentStatus', () => {
     it('reads the derived status from affiliate_payment_status for the given affiliate', async () => {
       const maybeSingle = vi.fn().mockResolvedValue({ data: { payment_status: 'overdue' }, error: null });

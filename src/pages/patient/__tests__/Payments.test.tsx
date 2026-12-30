@@ -504,4 +504,68 @@ describe('Patient Payments Screen (de-mocked)', () => {
       expect(urls).not.toContain('/api/payments/checkout-preference');
     });
   });
+
+  describe('transfer payments registered by an admin (S1/S8)', () => {
+    const transfer = (overrides: Partial<Record<string, any>> = {}) => makeMovement({
+      id: 'mov-transfer',
+      type: 'payment',
+      source: 'transferencia',
+      externalRef: 'payment:transfer:x:2026-12',
+      invoiceId: 'inv-t',
+      createdAt: '2026-12-20T15:00:00.000Z',
+      paidAt: '2026-12-05T02:00:00.000Z',
+      bankReference: 'CBU-REF-998877',
+      ...overrides,
+    });
+    const paidInvoice = () => makeInvoice({ id: 'inv-t', period: '2026-12', status: 'paid' });
+
+    function setup(movements: any[], invoices: any[] = [paidInvoice()], balance = 0) {
+      vi.mocked(accountMovementRepository.getBalance).mockResolvedValue(balance);
+      vi.mocked(accountMovementRepository.getMovements).mockResolvedValue(movements);
+      vi.mocked(invoiceRepository.getByEntity).mockResolvedValue(invoices);
+      render(<Payments user={MOCK_PATIENT} />);
+    }
+
+    it('shows method label, transfer date in Buenos Aires time (not the posting date), reference and settled period', async () => {
+      setup([transfer()]);
+      await waitFor(() => expect(screen.getByText('Pago · 2026-12')).toBeDefined());
+      expect(screen.getByText('Transferencia')).toBeDefined();
+      // 2026-12-05T02:00Z is still 4/12 in America/Argentina/Buenos_Aires
+      expect(screen.getByText('Fecha de transferencia: 4/12/2026')).toBeDefined();
+      expect(screen.queryByText(/20\/12\/2026/)).toBeNull();
+      expect(screen.getByText('Referencia: CBU-REF-998877')).toBeDefined();
+    });
+
+    it('falls back to the posting date only when paidAt is null, and hides the reference when absent', async () => {
+      setup([transfer({ paidAt: null, bankReference: null })]);
+      await waitFor(() => expect(screen.getByText('Transferencia')).toBeDefined());
+      expect(screen.getByText('Fecha de transferencia: 20/12/2026')).toBeDefined();
+      expect(screen.queryByText(/Referencia:/)).toBeNull();
+    });
+
+    it('labels Mercado Pago payments and leaves null/unknown sources without a method label', async () => {
+      setup([
+        makeMovement({ id: 'mp', type: 'payment', source: 'mercadopago', invoiceId: null }),
+        makeMovement({ id: 'none', type: 'payment', source: null, invoiceId: null }),
+        makeMovement({ id: 'odd', type: 'payment', source: 'algo raro', invoiceId: null }),
+      ], [], 0);
+      await waitFor(() => expect(screen.getByText('Mercado Pago')).toBeDefined());
+      expect(screen.queryByText('Transferencia')).toBeNull();
+      expect(screen.queryByText('algo raro')).toBeNull();
+    });
+
+    it('does not show the pending banner once the transfer settled the invoice and the balance is zero', async () => {
+      setup([transfer()]);
+      await waitFor(() => expect(screen.getByText('Transferencia')).toBeDefined());
+      expect(screen.queryByText('Pago Pendiente Detectado')).toBeNull();
+      expect(screen.getByText(/Tus pagos están al día/i)).toBeDefined();
+    });
+
+    it('does not render movements that belong to another entity', async () => {
+      setup([transfer(), transfer({ id: 'mov-other', entityId: 'someone-else', bankReference: 'OTHER-REF' })]);
+      await waitFor(() => expect(screen.getByText('Referencia: CBU-REF-998877')).toBeDefined());
+      expect(screen.queryByText(/OTHER-REF/)).toBeNull();
+      expect(screen.getByText('1 Registros')).toBeDefined();
+    });
+  });
 });

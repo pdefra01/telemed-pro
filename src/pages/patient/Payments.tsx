@@ -21,6 +21,19 @@ interface CashOwed {
 
 const formatCurrency = (value: number) => `$${value.toLocaleString('es-AR')}`;
 
+const BA_TIME_ZONE = 'America/Argentina/Buenos_Aires';
+
+const formatDateBA = (iso: string) =>
+    new Date(iso).toLocaleDateString('es-AR', { timeZone: BA_TIME_ZONE });
+
+// Known ledger `source` values -> method label. Unknown/null sources get no label.
+const getMethodLabel = (source: string | null): string | null => {
+    const normalized = (source || '').trim().toLowerCase();
+    if (normalized.startsWith('transferencia')) return 'Transferencia';
+    if (normalized.replace(/[s_-]/g, '') === 'mercadopago') return 'Mercado Pago';
+    return null;
+};
+
 const PLAN_STATUS_LABEL: Record<Patient['planStatus'], string> = {
     active: 'Activo',
     pending: 'Pendiente',
@@ -133,6 +146,9 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
             subscription.unsubscribe();
         };
     }, [user.id]);
+
+    // Defensive: never render another entity's ledger rows (RLS also lets family-group rows through).
+    const ownMovements = movements.filter(movement => movement.entityId === user.id);
 
     const invoicesById = new Map<string, Invoice>(invoices.map(invoice => [invoice.id, invoice]));
 
@@ -382,7 +398,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                     <div className="flex items-center justify-between px-2">
                         <h3 className="text-xl font-bold text-white tracking-tight flex items-center gap-3">
                             Historial de Transacciones
-                            <span className="bg-white/5 text-slate-500 text-[10px] px-3 py-1 rounded-full border border-white/5">{hasLoadError ? '—' : movements.length} Registros</span>
+                            <span className="bg-white/5 text-slate-500 text-[10px] px-3 py-1 rounded-full border border-white/5">{hasLoadError ? '—' : ownMovements.length} Registros</span>
                         </h3>
                     </div>
 
@@ -390,7 +406,7 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                         <div className="py-14 text-center border-2 border-dashed border-red-500/40 rounded-2xl bg-red-500/5">
                             <p className="text-red-400 font-bold mb-1">No pudimos cargar tu historial de transacciones.</p>
                         </div>
-                    ) : movements.length === 0 ? (
+                    ) : ownMovements.length === 0 ? (
                         <div className="py-14 text-center border-2 border-dashed border-slate-800/60 rounded-2xl bg-slate-950/20">
                             <p className="text-slate-400 font-bold mb-1">Sin movimientos registrados todavía</p>
                             <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">
@@ -399,13 +415,18 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                         </div>
                     ) : (
                     <div className="space-y-4">
-                        {movements.map(movement => {
+                        {ownMovements.map(movement => {
                             const linkedInvoice = movement.invoiceId ? invoicesById.get(movement.invoiceId) : undefined;
                             const isPayment = movement.type === 'payment';
                             const isCharge = movement.type === 'charge';
                             const typeLabel = isPayment ? 'Pago' : isCharge ? 'Cargo' : 'Ajuste';
                             const title = linkedInvoice ? `${typeLabel} · ${linkedInvoice.period}` : typeLabel;
-                            const receiptUrl = isPayment ? linkedInvoice?.pdfUrl : undefined;
+                            const methodLabel = isPayment ? getMethodLabel(movement.source) : null;
+                            const isTransfer = methodLabel === 'Transferencia';
+                            // A payment's date is when the money arrived (paidAt), never the posting time unless paidAt is missing.
+                            const dateText = isPayment
+                                ? `${isTransfer ? 'Fecha de transferencia: ' : ''}${formatDateBA(movement.paidAt ?? movement.createdAt)}`
+                                : new Date(movement.createdAt).toLocaleDateString();
 
                             return (
                                 <div key={movement.id} className="group bg-white/5 backdrop-blur-xl p-5 sm:p-6 rounded-[2rem] border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 transition-all duration-500 hover:bg-white/[0.08] hover:translate-x-1 w-full">
@@ -420,8 +441,14 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                                         <div className="min-w-0">
                                             <p className="text-white font-bold text-base sm:text-lg tracking-tight truncate">{title}</p>
                                             <p className="text-slate-500 text-[10px] sm:text-xs font-bold uppercase tracking-widest mt-1 truncate">
-                                                {new Date(movement.createdAt).toLocaleDateString()}
+                                                {dateText}
                                             </p>
+                                            {methodLabel && (
+                                                <p className="text-slate-300 text-[10px] sm:text-xs font-bold uppercase tracking-widest mt-1 truncate">{methodLabel}</p>
+                                            )}
+                                            {isPayment && movement.bankReference && (
+                                                <p className="text-slate-400 text-[10px] sm:text-xs font-medium mt-1 truncate">{`Referencia: ${movement.bankReference}`}</p>
+                                            )}
                                         </div>
                                     </div>
 
