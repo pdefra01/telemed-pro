@@ -2240,6 +2240,22 @@ describe('handlePaymentSettlement: débito automático payments carrying the pre
     expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
   });
 
+  it('keeps a deferred adhesion debit charge retryable: the audited detail fed back as preapprovalId by the sweep must not turn it into ref_mismatch', async () => {
+    const first = stubWith({ sub: { profile_id: 'profile-d1', mp_preapproval_id: null } });
+    const deferred = await handlePaymentSettlement({ supabaseAdmin: first, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+    expect(deferred.outcome).toBe('subscription_not_linked');
+    const audit = first.rpc.mock.calls.find(([name]) => name === 'record_mercadopago_payment_audit_event')[1];
+
+    // Pass A re-enters with row.detail as the preapproval hint for this outcome.
+    const retry = stubWith();
+    const result = await handlePaymentSettlement(
+      { supabaseAdmin: retry, mpFetch: vi.fn().mockResolvedValue(approved) },
+      { paymentId: 'pay-d1', preapprovalId: audit.p_detail }
+    );
+
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
   it('still refuses any other unrecognised reference with ref_mismatch', async () => {
     const supabaseAdmin = stubWith();
     const result = await handlePaymentSettlement(

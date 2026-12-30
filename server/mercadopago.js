@@ -374,7 +374,9 @@ async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredA
       return { invoice: null, outcome: 'rpc_error', detail: adhesionSubscriptionError.message };
     }
     if (!adhesionSubscription || !adhesionSubscription.mp_preapproval_id) {
-      return { invoice: null, outcome: 'subscription_not_linked', detail: reference };
+      // detail is fed back by the D-H sweep as the preapproval hint for this
+      // outcome, so it must never carry the raw `adhesion:<id>` reference.
+      return { invoice: null, outcome: 'subscription_not_linked', detail: null };
     }
     if (preapprovalId && String(preapprovalId) !== String(adhesionSubscription.mp_preapproval_id)) {
       return { invoice: null, outcome: 'ref_mismatch', detail: reference };
