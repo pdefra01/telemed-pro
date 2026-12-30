@@ -469,7 +469,7 @@ async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredA
   }
 
   if (openInvoice) {
-    return { invoice: openInvoice, outcome: null };
+    return { invoice: openInvoice, outcome: null, viaSubscription: true };
   }
 
   // R3/R4: no invoice was issued for this charge (affiliates activated from an
@@ -500,7 +500,7 @@ async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredA
     return noOpenInvoice;
   }
 
-  return { invoice: issuedInvoice, outcome: null };
+  return { invoice: issuedInvoice, outcome: null, viaSubscription: true };
 }
 
 /**
@@ -930,6 +930,15 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
         await ctx.sendPaymentReceipt({ movementId: rpcResult.movement_id });
       } catch (err) {
         console.error('[mercadopago] Payment receipt email failed (non-blocking):', err?.message || String(err));
+      }
+    }
+    // Admin WhatsApp alert, only for débito automático (subscription path)
+    // payments that really posted. Best effort: never blocks settlement.
+    if (correlation.viaSubscription && ctx.notifyDebitPayment && rpcResult.movement_id) {
+      try {
+        await ctx.notifyDebitPayment({ movementId: rpcResult.movement_id });
+      } catch (err) {
+        console.error('[mercadopago] Debit payment alert failed (non-blocking):', err?.message || String(err));
       }
     }
   }

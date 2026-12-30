@@ -2455,3 +2455,76 @@ describe('handlePaymentSettlement: approved zero-amount payments', () => {
     expect(inserted.length).toBe(1);
   });
 });
+
+describe('handlePaymentSettlement: admin alert for débito automático payments (notifyDebitPayment)', () => {
+  const invoice = { id: 'inv-a', entity_id: 'profile-a', entity_type: 'affiliate', status: 'issued', total_amount: 14999 };
+  const posted = { posted: true, movement_id: 'mv-a', invoice_id: 'inv-a', invoice_status: 'paid', coverage_extended: true, deferred_reason: null };
+  const stubWith = (webhookResult) => createSupabaseStub({
+    tables: {
+      affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: { profile_id: 'profile-a', mp_preapproval_id: 'preap-a' }, error: null }) },
+      invoices: { maybeSingle: async () => ({ data: invoice, error: null }) },
+    },
+    rpcResults: {
+      post_payment_movement_from_webhook: { data: webhookResult, error: null },
+      post_cash_period_payment: { data: posted, error: null },
+      record_mercadopago_payment_audit_event: { data: null, error: null },
+    },
+  });
+  const run = (ctxExtra, paymentExtra, db = stubWith(posted)) => handlePaymentSettlement(
+    { supabaseAdmin: db, mpFetch: vi.fn().mockResolvedValue({ id: 'pay-a', status: 'approved', transaction_amount: 14999, date_approved: '2026-11-09T20:46:56Z', ...paymentExtra }), ...ctxExtra },
+    { paymentId: 'pay-a', preapprovalId: 'preap-a' }
+  );
+
+  it.each([
+    ['no reference', {}],
+    ['adhesion:<id> reference', { external_reference: 'adhesion:adh-a' }],
+  ])('alerts once with the movement for a posted subscription payment (%s)', async (_label, extra) => {
+    const notifyDebitPayment = vi.fn().mockResolvedValue(undefined);
+    const result = await run({ notifyDebitPayment }, extra);
+    expect(notifyDebitPayment).toHaveBeenCalledTimes(1);
+    expect(notifyDebitPayment).toHaveBeenCalledWith({ movementId: 'mv-a' });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it.each([
+    ['Checkout Pro invoice reference', { external_reference: 'affiliate:profile-a:invoice:inv-a' }],
+    ['cash period reference', { external_reference: 'affiliate:profile-a:period:2026-11' }],
+    ['adhesion checkout reference', { external_reference: 'adhesion:adh-a:checkout' }],
+  ])('does not alert for %s', async (_label, extra) => {
+    const notifyDebitPayment = vi.fn();
+    await run({ notifyDebitPayment }, extra);
+    expect(notifyDebitPayment).not.toHaveBeenCalled();
+  });
+
+  it('does not alert for a duplicate (posted false)', async () => {
+    const notifyDebitPayment = vi.fn();
+    const result = await run({ notifyDebitPayment }, {}, stubWith({ ...posted, posted: false, movement_id: null }));
+    expect(notifyDebitPayment).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ outcome: 'duplicate', posted: false });
+  });
+
+  it('does not alert for zero_amount', async () => {
+    const notifyDebitPayment = vi.fn();
+    const result = await run({ notifyDebitPayment }, { transaction_amount: 0 });
+    expect(notifyDebitPayment).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ outcome: 'zero_amount', posted: false });
+  });
+
+  it('does not alert for a deferred outcome that did not post', async () => {
+    const notifyDebitPayment = vi.fn();
+    await run({ notifyDebitPayment }, {}, stubWith({ ...posted, posted: false, movement_id: null, deferred_reason: 'affiliate_cancelled' }));
+    expect(notifyDebitPayment).not.toHaveBeenCalled();
+  });
+
+  it('settles normally when no notifier is injected', async () => {
+    const result = await run({}, {});
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it('keeps the settlement result when the notifier throws', async () => {
+    const notifyDebitPayment = vi.fn().mockRejectedValue(new Error('waha down'));
+    const result = await run({ notifyDebitPayment }, {});
+    expect(notifyDebitPayment).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ outcome: 'posted', posted: true, movement_id: 'mv-a' });
+  });
+});
