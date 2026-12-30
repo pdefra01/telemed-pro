@@ -786,6 +786,8 @@ export class AffiliateRepository {
       planId: row.plan_id ?? undefined,
       planName: row.plan_name || 'Sin plan asignado',
       planStatus: row.plan_status || 'active',
+      createdAt: row.created_at ?? undefined,
+      firstPaidAt: row.first_paid_at ?? null,
       avatarUrl: row.avatar_url,
       address: row.address,
       phone: row.phone,

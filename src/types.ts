@@ -142,6 +142,10 @@ export interface Patient extends User {
   familyMembers?: FamilyMember[];
   familyGroupId?: string;
   planStatus: 'active' | 'pending' | 'suspended';
+  /** profiles.created_at (alta), ISO timestamp. */
+  createdAt?: string;
+  /** profiles.first_paid_at (primer cobro); null/undefined when no payment is recorded. */
+  firstPaidAt?: string | null;
   address?: string;
   birthDate?: string;
   planId?: string;
