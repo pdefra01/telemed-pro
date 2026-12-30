@@ -84,6 +84,8 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 - Al final, el mensaje del ciclo agrega la línea **Links de efectivo: X enviados, Y sin contacto, Z con error, W ya notificados**.
 - Si el envío falla, el resultado del ciclo no cambia (se avisa aparte). Un afiliado cuyo envío falló se puede reintentar volviendo a correr el ciclo; los ya enviados no se repiten.
 
+**Probar el aviso de cobros (administradores)**: en **OCC Billing Center** (`/billing`), el botón **Probar aviso de cobros** (junto a **Conciliar Pagos**) envía un WhatsApp de prueba, marcado como "No es un cobro real", a los teléfonos configurados para los avisos de débito automático, para verificar que lleguen; hay que esperar unos 30 segundos entre pruebas.
+
 **Recordatorio del ciclo mensual (administradores)**: en **OCC Billing Center** (`/billing`), arriba de todo, aparece el aviso **Todavía no corriste el ciclo de facturación de AAAA-MM.** con el botón **Ir a Procesar Ciclo Mensual**, que lleva al botón **Procesar Ciclo Mensual** (no corre el ciclo solo).
 - Se muestra desde el **primer día hábil del mes** (lunes a viernes, calendario de Argentina; por ahora no se tienen en cuenta los feriados) y mientras el período actual no tenga una corrida registrada. No aparece sábados ni domingos.
 - El período es el mismo que usa el ciclo: el **mes en UTC**. A la noche del último día del mes (hora de Argentina) el aviso espera al mes siguiente.
