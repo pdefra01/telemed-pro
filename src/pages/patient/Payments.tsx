@@ -21,6 +21,19 @@ interface CashOwed {
 
 const formatCurrency = (value: number) => `$${value.toLocaleString('es-AR')}`;
 
+const BA_TIME_ZONE = 'America/Argentina/Buenos_Aires';
+
+const formatDateBA = (iso: string) =>
+    new Date(iso).toLocaleDateString('es-AR', { timeZone: BA_TIME_ZONE });
+
+// Known ledger `source` values -> method label. Unknown/null sources get no label.
+const getMethodLabel = (source: string | null): string | null => {
+    const normalized = (source || '').trim().toLowerCase();
+    if (normalized.startsWith('transferencia')) return 'Transferencia';
+    if (normalized.replace(/[s_-]/g, '') === 'mercadopago') return 'Mercado Pago';
+    return null;
+};
+
 const PLAN_STATUS_LABEL: Record<Patient['planStatus'], string> = {
     active: 'Activo',
     pending: 'Pendiente',
@@ -405,7 +418,12 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                             const isCharge = movement.type === 'charge';
                             const typeLabel = isPayment ? 'Pago' : isCharge ? 'Cargo' : 'Ajuste';
                             const title = linkedInvoice ? `${typeLabel} · ${linkedInvoice.period}` : typeLabel;
-                            const receiptUrl = isPayment ? linkedInvoice?.pdfUrl : undefined;
+                            const methodLabel = isPayment ? getMethodLabel(movement.source) : null;
+                            const isTransfer = methodLabel === 'Transferencia';
+                            // A payment's date is when the money arrived (paidAt), never the posting time unless paidAt is missing.
+                            const dateText = isPayment
+                                ? `${isTransfer ? 'Fecha de transferencia: ' : ''}${formatDateBA(movement.paidAt ?? movement.createdAt)}`
+                                : new Date(movement.createdAt).toLocaleDateString();
 
                             return (
                                 <div key={movement.id} className="group bg-white/5 backdrop-blur-xl p-5 sm:p-6 rounded-[2rem] border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 transition-all duration-500 hover:bg-white/[0.08] hover:translate-x-1 w-full">
@@ -420,8 +438,14 @@ const Payments: React.FC<PaymentsProps> = ({ user }) => {
                                         <div className="min-w-0">
                                             <p className="text-white font-bold text-base sm:text-lg tracking-tight truncate">{title}</p>
                                             <p className="text-slate-500 text-[10px] sm:text-xs font-bold uppercase tracking-widest mt-1 truncate">
-                                                {new Date(movement.createdAt).toLocaleDateString()}
+                                                {dateText}
                                             </p>
+                                            {methodLabel && (
+                                                <p className="text-slate-300 text-[10px] sm:text-xs font-bold uppercase tracking-widest mt-1 truncate">{methodLabel}</p>
+                                            )}
+                                            {isPayment && movement.bankReference && (
+                                                <p className="text-slate-400 text-[10px] sm:text-xs font-medium mt-1 truncate">{`Referencia: ${movement.bankReference}`}</p>
+                                            )}
                                         </div>
                                     </div>
 

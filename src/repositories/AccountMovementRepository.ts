@@ -13,6 +13,9 @@ export interface AccountMovement {
   invoiceId: string | null;
   source: string | null;
   createdAt: string;
+  /** Date the money was received (e.g. bank transfer date); `createdAt` is the posting time. */
+  paidAt?: string | null;
+  bankReference?: string | null;
   receiptNumber?: number;
 }
 
@@ -193,6 +196,8 @@ export class AccountMovementRepository {
       invoiceId: row.invoice_id,
       source: row.source,
       createdAt: row.created_at,
+      paidAt: row.paid_at ?? null,
+      bankReference: row.bank_reference ?? null,
       receiptNumber: row.receipt_number,
     };
   }
