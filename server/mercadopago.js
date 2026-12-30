@@ -280,7 +280,9 @@ export function isPreapprovalId(value) {
 
 /** Positive finite amount check (a 0-amount approved payment settles nothing). */
 function isPositiveAmount(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+  // MP normally sends a number; accept a numeric string too so a real payment is never dropped as zero.
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0;
 }
 
 // ── handlePaymentSettlement ───────────────────────────────────────────────

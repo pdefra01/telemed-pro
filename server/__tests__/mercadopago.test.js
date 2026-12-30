@@ -2417,6 +2417,14 @@ describe('handlePaymentSettlement: approved zero-amount payments', () => {
     });
   }
 
+  it('still settles an approved payment whose amount arrives as a positive numeric string', async () => {
+    const { stub } = stubZ();
+    const payment = { id: 'pay-z', status: 'approved', transaction_amount: '14999.00', preapproval_id: 'p'.repeat(32), date_approved: '2026-12-09T14:34:00Z' };
+    const result = await handlePaymentSettlement({ supabaseAdmin: stub, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: 'pay-z' });
+    expect(result.outcome).not.toBe('zero_amount');
+    expect(stub.rpc).toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
   it('does not mark an adhesion checkout payment of amount 0 as paid', async () => {
     const { stub } = stubZ();
     const update = vi.fn();
