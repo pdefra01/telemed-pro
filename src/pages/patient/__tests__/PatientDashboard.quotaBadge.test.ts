@@ -76,4 +76,39 @@ describe('getQuotaBadgeContent', () => {
     expect(badge.label).toBe('Consultas Bonificadas: 2/6');
     expect(badge.className).toContain('teal');
   });
+
+  describe('registered payment (transfer) without a coverage window', () => {
+    const noWindow = {
+      quotaUsed: 0,
+      totalBonified: null,
+      remaining: null,
+      isUnlimited: false,
+      hasPlan: true,
+      isOverQuota: false,
+      planName: 'Plan Individual',
+    };
+
+    it('shows "Pago registrado" in the positive teal class when a payment exists', () => {
+      const badge = getQuotaBadgeContent(noWindow, true);
+      expect(badge.label).toBe('Pago registrado');
+      expect(badge.className).toContain('teal');
+    });
+
+    it('keeps "Primer débito/pago pendiente" with no payment (explicit false and default)', () => {
+      expect(getQuotaBadgeContent(noWindow, false).label).toBe('Primer débito/pago pendiente');
+      expect(getQuotaBadgeContent(noWindow).label).toBe('Primer débito/pago pendiente');
+    });
+
+    it('does not alter a badge that has a coverage window', () => {
+      const withWindow = { ...noWindow, totalBonified: 6, remaining: 4, quotaUsed: 2 };
+      expect(getQuotaBadgeContent(withWindow, true)).toEqual(getQuotaBadgeContent(withWindow, false));
+      expect(getQuotaBadgeContent(withWindow, true).label).toBe('Consultas Bonificadas: 2/6');
+      const over = { ...withWindow, quotaUsed: 6, remaining: 0, isOverQuota: true };
+      expect(getQuotaBadgeContent(over, true).label).toBe('⚠️ Cupo Mensual Cubierto (6/6)');
+    });
+
+    it('does not turn "no plan" into a paid state', () => {
+      expect(getQuotaBadgeContent({ ...noWindow, hasPlan: false }, true).label).toBe('Sin plan asignado');
+    });
+  });
 });
