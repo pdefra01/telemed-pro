@@ -2168,3 +2168,102 @@ describe('handlePaymentSettlement: cash payment without invoice (reference affil
     expect(db.rpc.mock.calls.map(([n]) => n)).toContain('post_payment_movement_from_webhook');
   });
 });
+
+describe('handlePaymentSettlement: débito automático payments carrying the preapproval reference adhesion:<id>', () => {
+  const REF = 'adhesion:adh-1';
+  const approved = { id: 'pay-d1', status: 'approved', transaction_amount: 14999, external_reference: REF, date_approved: '2026-12-09T14:34:00Z' };
+  const subscription = { profile_id: 'profile-d1', mp_preapproval_id: 'preap-d1' };
+  const invoice = { id: 'inv-d1', entity_id: 'profile-d1', entity_type: 'affiliate', status: 'issued', total_amount: 14999 };
+  const posted = { data: { posted: true, movement_id: 'mv-d1', invoice_id: 'inv-d1', invoice_status: 'paid', coverage_extended: true, deferred_reason: null }, error: null };
+  const stubWith = ({ sub = subscription } = {}) =>
+    createSupabaseStub({
+      tables: {
+        affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: sub, error: null }) },
+        invoices: { maybeSingle: async () => ({ data: invoice, error: null }) },
+      },
+      rpcResult: posted,
+    });
+
+  it('settles a payment-topic notification (no preapprovalId) by resolving the subscription from the adhesion reference', async () => {
+    const supabaseAdmin = stubWith();
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.objectContaining({
+      p_invoice_id: 'inv-d1',
+      p_entity_id: 'profile-d1',
+      p_amount: 14999,
+      p_external_ref: 'payment:mercadopago:pay-d1',
+    }));
+  });
+
+  it('settles an authorized_payment notification whose preapprovalId matches the adhesion subscription', async () => {
+    const supabaseAdmin = stubWith();
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1', preapprovalId: 'preap-d1' });
+
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it('refuses with ref_mismatch, never posting, when the notified preapproval is not the adhesion subscription', async () => {
+    const supabaseAdmin = stubWith();
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1', preapprovalId: 'preap-OTHER' });
+
+    expect(result).toMatchObject({ outcome: 'ref_mismatch', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('defers as subscription_not_linked (pending, not needs_admin) when no subscription exists for the adhesion yet', async () => {
+    const supabaseAdmin = stubWith({ sub: null });
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'subscription_not_linked', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('record_mercadopago_payment_audit_event', expect.objectContaining({ p_outcome: 'subscription_not_linked', p_resolution_state: 'pending' }));
+  });
+
+  it('reports rpc_error, never posting, when the adhesion subscription lookup fails', async () => {
+    const supabaseAdmin = createSupabaseStub({
+      tables: { affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: null, error: { message: 'boom' } }) } },
+      rpcResult: posted,
+    });
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'rpc_error', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('defers as subscription_not_linked when the adhesion subscription has no preapproval id yet (reserved enrollment)', async () => {
+    const supabaseAdmin = stubWith({ sub: { profile_id: 'profile-d1', mp_preapproval_id: null } });
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'subscription_not_linked', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('keeps a deferred adhesion debit charge retryable: the audited detail fed back as preapprovalId by the sweep must not turn it into ref_mismatch', async () => {
+    const first = stubWith({ sub: { profile_id: 'profile-d1', mp_preapproval_id: null } });
+    const deferred = await handlePaymentSettlement({ supabaseAdmin: first, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+    expect(deferred.outcome).toBe('subscription_not_linked');
+    const audit = first.rpc.mock.calls.find(([name]) => name === 'record_mercadopago_payment_audit_event')[1];
+
+    // Pass A re-enters with row.detail as the preapproval hint for this outcome.
+    const retry = stubWith();
+    const result = await handlePaymentSettlement(
+      { supabaseAdmin: retry, mpFetch: vi.fn().mockResolvedValue(approved) },
+      { paymentId: 'pay-d1', preapprovalId: audit.p_detail }
+    );
+
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it('still refuses any other unrecognised reference with ref_mismatch', async () => {
+    const supabaseAdmin = stubWith();
+    const result = await handlePaymentSettlement(
+      { supabaseAdmin, mpFetch: vi.fn().mockResolvedValue({ ...approved, external_reference: 'something-else' }) },
+      { paymentId: 'pay-d1' }
+    );
+
+    expect(result).toMatchObject({ outcome: 'ref_mismatch', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+});
