@@ -273,6 +273,9 @@ export function resolveOccurredAt(resource, kind) {
 
 const ADHESION_CHECKOUT_REFERENCE_PATTERN = /^adhesion:([^:]+):checkout$/;
 const CHECKOUT_PRO_REFERENCE_PATTERN = /^affiliate:([^:]+):invoice:([^:]+)$/;
+// Débito-automático charges inherit the preapproval's own external_reference
+// (`adhesion:<id>`, server/adhesionPayments.js), unlike Checkout Pro payments.
+const DEBIT_ADHESION_REFERENCE_PATTERN = /^adhesion:([^:]+)$/;
 // Cash ticket for a period with no invoice yet (odd/cash-payment-without-invoice).
 const CASH_PERIOD_REFERENCE_PATTERN = /^affiliate:([^:]+):period:(\d{4}-(?:0[1-9]|1[0-2]))$/;
 
@@ -355,7 +358,31 @@ async function notifyPaymentSettled(supabaseAdmin, { userId, amount }) {
 async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredAt = null) {
   const reference = payment.external_reference || null;
 
-  if (reference) {
+  // A débito charge carrying the preapproval's `adhesion:<id>` reference is
+  // correlated through its subscription, exactly like a charge with no
+  // reference. The adhesion id only selects WHICH subscription row to read;
+  // the billed entity still comes from server-side rows (R25).
+  const debitMatch = reference ? DEBIT_ADHESION_REFERENCE_PATTERN.exec(reference) : null;
+  if (debitMatch) {
+    const { data: adhesionSubscription, error: adhesionSubscriptionError } = await supabaseAdmin
+      .from('affiliate_payment_subscriptions')
+      .select('profile_id, mp_preapproval_id')
+      .eq('adhesion_request_id', debitMatch[1])
+      .maybeSingle();
+
+    if (adhesionSubscriptionError) {
+      return { invoice: null, outcome: 'rpc_error', detail: adhesionSubscriptionError.message };
+    }
+    if (!adhesionSubscription || !adhesionSubscription.mp_preapproval_id) {
+      return { invoice: null, outcome: 'subscription_not_linked', detail: reference };
+    }
+    if (preapprovalId && String(preapprovalId) !== String(adhesionSubscription.mp_preapproval_id)) {
+      return { invoice: null, outcome: 'ref_mismatch', detail: reference };
+    }
+    preapprovalId = adhesionSubscription.mp_preapproval_id;
+  }
+
+  if (reference && !debitMatch) {
     const match = CHECKOUT_PRO_REFERENCE_PATTERN.exec(reference);
     if (!match) {
       return { invoice: null, outcome: 'ref_mismatch', detail: reference };
