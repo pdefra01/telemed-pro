@@ -7,7 +7,7 @@ import { accountMovementRepository } from '../repositories/AccountMovementReposi
 import { billingEngine } from './BillingEngine';
 import { calculateElapsedMonths, classifyBillingPeriod } from './CoverageWindowBilling';
 import { supabase } from './supabase';
-import { Invoice } from '../types';
+import { Invoice, ManualPaymentResult, RegisterManualPaymentInput } from '../types';
 
 export interface CashLinksSummary {
   ok: true;
@@ -20,6 +20,26 @@ export interface CashLinksSummary {
   already_notified: number;
   excluded_active_debit: number;
   truncated: boolean;
+}
+
+const AMOUNT_MSG = 'El monto debe ser mayor a cero.';
+const PERIOD_MSG = 'Período inválido: se esperaba el formato AAAA-MM.';
+
+/** Maps the exceptions of `register_manual_payment` to Spanish admin messages. */
+function mapManualPaymentError(raw: unknown): Error {
+  const message = String((raw as any)?.message ?? raw ?? '');
+  if (/Acceso denegado/i.test(message)) return new Error('Acceso denegado: solo los administradores pueden registrar pagos manuales.');
+  if (/baja pendiente/i.test(message)) return new Error('El afiliado tiene una baja pendiente; no se puede registrar el pago.');
+  const invoice = message.match(/La factura del periodo (\d{4}-\d{2}) .* (esta cancelada|ya esta paga)/i);
+  if (invoice) {
+    return new Error(/cancelada/i.test(invoice[2])
+      ? `La factura del período ${invoice[1]} está cancelada; no se registra el pago.`
+      : `La factura del período ${invoice[1]} ya está paga; no se registra otro pago.`);
+  }
+  if (/Periodo invalido/i.test(message)) return new Error(PERIOD_MSG);
+  if (/monto debe ser mayor/i.test(message)) return new Error(AMOUNT_MSG);
+  if (/no encontrado/i.test(message)) return new Error('Afiliado no encontrado.');
+  return new Error(`No pudimos registrar la transferencia: ${message}`);
 }
 
 export class BillingService {
@@ -248,6 +268,35 @@ export class BillingService {
       // Convenios: ruta legacy SIN MODIFICAR (fuera de alcance de este cambio).
       await invoiceRepository.updateStatus(invoiceId, 'paid');
       await affiliateRepository.updateStatusByAgreement(invoice.entityId, 'active');
+    }
+  }
+
+  /**
+   * Admin: registers a bank-transfer payment for ONE affiliate and period
+   * (RPC `register_manual_payment`: invoice + charge + payment, idempotent,
+   * optional coverage extension). Input is validated BEFORE any RPC call;
+   * RPC exceptions are surfaced as Spanish messages. Deferral outcomes
+   * (already_posted, partial_payment, no_window, ...) are returned, not thrown.
+   */
+  async registerManualPayment(input: RegisterManualPaymentInput): Promise<ManualPaymentResult> {
+    if (!input.entityId) throw new Error('Falta seleccionar el afiliado.');
+    if (typeof input.amount !== 'number' || !Number.isFinite(input.amount) || input.amount <= 0) throw new Error(AMOUNT_MSG);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period ?? '')) throw new Error(PERIOD_MSG);
+    const paidAt = input.paidAt instanceof Date ? input.paidAt : new Date(input.paidAt);
+    if (!input.paidAt || Number.isNaN(paidAt.getTime())) throw new Error('La fecha de la transferencia no es válida.');
+
+    try {
+      return await accountMovementRepository.registerManualPayment({
+        entityId: input.entityId,
+        period: input.period,
+        amount: input.amount,
+        paidAt: paidAt.toISOString(),
+        method: input.method?.trim() || 'transferencia',
+        reference: input.reference?.trim() || null,
+        extendCoverage: input.extendCoverage,
+      });
+    } catch (error) {
+      throw mapManualPaymentError(error);
     }
   }
 }

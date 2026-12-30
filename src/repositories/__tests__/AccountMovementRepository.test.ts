@@ -129,6 +129,35 @@ describe('AccountMovementRepository', () => {
     });
   });
 
+  describe('registerManualPayment', () => {
+    const params = {
+      entityId: 'aff-1', period: '2026-12', amount: 14999, paidAt: '2026-12-03T15:00:00.000Z',
+      method: 'transferencia', reference: 'REF-1', extendCoverage: true,
+    };
+
+    it('calls register_manual_payment with the p_* args and maps the jsonb result', async () => {
+      vi.mocked(supabase.rpc).mockResolvedValue({
+        data: { posted: true, movement_id: 'm1', invoice_id: 'i1', invoice_status: 'paid', coverage_extended: true, deferred_reason: null },
+        error: null,
+      } as any);
+
+      const result = await accountMovementRepository.registerManualPayment(params);
+
+      expect(supabase.rpc).toHaveBeenCalledWith('register_manual_payment', {
+        p_entity_id: 'aff-1', p_period: '2026-12', p_amount: 14999, p_paid_at: '2026-12-03T15:00:00.000Z',
+        p_method: 'transferencia', p_reference: 'REF-1', p_extend_coverage: true,
+      });
+      expect(result).toEqual({ posted: true, movementId: 'm1', invoiceId: 'i1', invoiceStatus: 'paid', coverageExtended: true, deferredReason: null });
+    });
+
+    it('throws the RPC error untouched', async () => {
+      const err = { message: 'boom' };
+      vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: err } as any);
+
+      await expect(accountMovementRepository.registerManualPayment(params)).rejects.toBe(err);
+    });
+  });
+
   describe('getPaymentStatus', () => {
     it('reads the derived status from affiliate_payment_status for the given affiliate', async () => {
       const maybeSingle = vi.fn().mockResolvedValue({ data: { payment_status: 'overdue' }, error: null });

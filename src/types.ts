@@ -365,6 +365,36 @@ export interface Invoice {
   invoiceNumber?: number;
 }
 
+/** Why a manual payment (or its coverage extension) did not fully apply. */
+export type ManualPaymentDeferredReason =
+  | 'already_posted'
+  | 'partial_payment'
+  | 'no_window'
+  | 'window_reset'
+  | 'period_already_extended';
+
+/** Input of `billingService.registerManualPayment` (RPC `register_manual_payment`). */
+export interface RegisterManualPaymentInput {
+  entityId: string;
+  /** 'YYYY-MM' */
+  period: string;
+  amount: number;
+  paidAt: Date | string;
+  method?: string;
+  reference?: string | null;
+  extendCoverage: boolean;
+}
+
+/** Result of `register_manual_payment`. */
+export interface ManualPaymentResult {
+  posted: boolean;
+  movementId: string | null;
+  invoiceId: string | null;
+  invoiceStatus: string | null;
+  coverageExtended: boolean;
+  deferredReason: ManualPaymentDeferredReason | null;
+}
+
 export interface OperatingExpense {
   id: string;
   period: string;
