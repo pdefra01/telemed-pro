@@ -45,6 +45,7 @@ import { sendAdvisorPaymentLink } from './server/advisorPaymentLink.js';
 import { sendCashPaymentLink } from './server/cashPaymentLink.js';
 import { sendCashLinksForPeriod } from './server/cashLinkCampaign.js';
 import { sendPaymentReceiptEmail } from './server/paymentReceipt.js';
+import { createDebitPaymentNotifier, createDebitRejectionNotifier, parseAlertPhones } from './server/debitPaymentAlert.js';
 import { applyProfileAccess } from './server/profileAccess.js';
 import { buildRequireAdmin } from './server/auth.js';
 import { setAdvisorStatusHandler, searchAdvisorsHandler, isAdvisorAccountActive } from './server/advisors.js';
@@ -308,6 +309,27 @@ const sendPaymentReceipt = (args) => sendPaymentReceiptEmail(
 );
 
 /**
+ * WhatsApp alert to the admin phones in DEBIT_PAYMENT_ALERT_PHONES when a
+ * débito automático payment posts. Null (feature off) when the variable is
+ * unset/empty or WhatsApp is not configured. Best-effort, never throws.
+ */
+const notifyDebitPayment = createDebitPaymentNotifier({
+  supabaseAdmin,
+  waha,
+  phones: parseAlertPhones(process.env.DEBIT_PAYMENT_ALERT_PHONES).phones,
+}) || undefined;
+
+/**
+ * Same admin phones, same gateway: WhatsApp alert when a débito automático charge is
+ * rejected (first time MP reports that invoice as failed). Null (off) like the above.
+ */
+const notifyDebitRejection = createDebitRejectionNotifier({
+  supabaseAdmin,
+  waha,
+  phones: parseAlertPhones(process.env.DEBIT_PAYMENT_ALERT_PHONES).phones,
+}) || undefined;
+
+/**
  * POST /api/webhooks/mercadopago
  * Signature-verified, session-free receiver (D-C). Mounted here — before any
  * requireAuth/requireAdmin usage in this file — because MP notifications
@@ -334,7 +356,7 @@ app.post('/api/webhooks/mercadopago', async (req, res) => {
   }
 
   try {
-    const { status, body } = await routeWebhookNotification({ supabaseAdmin, mpFetch, sendPaymentReceipt }, { topic, dataId });
+    const { status, body } = await routeWebhookNotification({ supabaseAdmin, mpFetch, sendPaymentReceipt, notifyDebitPayment, notifyDebitRejection }, { topic, dataId });
     return res.status(status).json(body);
   } catch (err) {
     console.error('[webhooks/mercadopago] Unexpected error:', err);
@@ -793,7 +815,7 @@ app.post('/api/payments/reconcile-deferred', requireAuth, requireAdmin, async (r
   }
 
   try {
-    const summary = await runDeferredReconciliation({ supabaseAdmin, mpFetch, sendPaymentReceipt });
+    const summary = await runDeferredReconciliation({ supabaseAdmin, mpFetch, sendPaymentReceipt, notifyDebitPayment, notifyDebitRejection });
     return res.status(200).json(summary);
   } catch (err) {
     console.error('[payments/reconcile-deferred] Unexpected error:', err);
@@ -1748,6 +1770,8 @@ startDebitRejectionJob({
   supabaseAdmin,
   mpFetch: mercadoPagoEnabled ? mpFetch : null,
   sendPaymentReceipt,
+  notifyDebitPayment,
+  notifyDebitRejection,
   intervalMs: debitRejectionsHours > 0 ? debitRejectionsHours * 60 * 60 * 1000 : DEBIT_REJECTIONS_INTERVAL_MS,
 });
 

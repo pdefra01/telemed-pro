@@ -43,7 +43,7 @@ function invoiceTime(item) {
 /**
  * One bounded run: at most `batchSize` subscriptions, in id order after `afterId`.
  *
- * @param {{ supabaseAdmin: any, mpFetch: (path: string, init?: any) => Promise<any>, logger?: Pick<Console, 'log' | 'error'>, batchSize?: number, afterId?: string | null, lookbackDays?: number, sendPaymentReceipt?: Function }} deps
+ * @param {{ supabaseAdmin: any, mpFetch: (path: string, init?: any) => Promise<any>, logger?: Pick<Console, 'log' | 'error'>, batchSize?: number, afterId?: string | null, lookbackDays?: number, sendPaymentReceipt?: Function, notifyDebitPayment?: Function, notifyDebitRejection?: Function }} deps
  * @returns {Promise<{ ok: true, checked: number, replayed: number, rejected: number, alreadyRecorded: number, errors: number, nextAfterId: string | null } | { ok: false, error: string }>}
  */
 export async function runDebitRejectionSync({
@@ -54,6 +54,8 @@ export async function runDebitRejectionSync({
   afterId = null,
   lookbackDays = DEBIT_REJECTIONS_LOOKBACK_DAYS,
   sendPaymentReceipt,
+  notifyDebitPayment,
+  notifyDebitRejection,
 }) {
   try {
     let query = supabaseAdmin
@@ -66,7 +68,7 @@ export async function runDebitRejectionSync({
     if (error) throw error;
 
     const cutoff = Date.now() - lookbackDays * 24 * 60 * 60 * 1000;
-    const ctx = { supabaseAdmin, mpFetch, sendPaymentReceipt };
+    const ctx = { supabaseAdmin, mpFetch, sendPaymentReceipt, notifyDebitPayment, notifyDebitRejection };
     const summary = { checked: 0, replayed: 0, rejected: 0, alreadyRecorded: 0, errors: 0 };
 
     for (const sub of subs || []) {
@@ -142,6 +144,8 @@ export function startDebitRejectionJob({
   maxBatchesPerTick = DEBIT_REJECTIONS_MAX_BATCHES_PER_TICK,
   logger = console,
   sendPaymentReceipt,
+  notifyDebitPayment,
+  notifyDebitRejection,
 } = {}) {
   if (!supabaseAdmin || !mpFetch) return { stop() {}, skipped: true };
 
@@ -152,7 +156,7 @@ export function startDebitRejectionJob({
     running = true;
     try {
       for (let batch = 0; batch < maxBatchesPerTick; batch++) {
-        const result = await runDebitRejectionSync({ supabaseAdmin, mpFetch, logger, batchSize, afterId, sendPaymentReceipt });
+        const result = await runDebitRejectionSync({ supabaseAdmin, mpFetch, logger, batchSize, afterId, sendPaymentReceipt, notifyDebitPayment, notifyDebitRejection });
         afterId = result.ok ? result.nextAfterId : null;
         if (!afterId) break; // roster covered (or the run failed): start over next tick
       }

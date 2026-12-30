@@ -469,7 +469,7 @@ async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredA
   }
 
   if (openInvoice) {
-    return { invoice: openInvoice, outcome: null };
+    return { invoice: openInvoice, outcome: null, viaSubscription: true };
   }
 
   // R3/R4: no invoice was issued for this charge (affiliates activated from an
@@ -500,7 +500,7 @@ async function correlateInvoice(supabaseAdmin, payment, preapprovalId, occurredA
     return noOpenInvoice;
   }
 
-  return { invoice: issuedInvoice, outcome: null };
+  return { invoice: issuedInvoice, outcome: null, viaSubscription: true };
 }
 
 /**
@@ -932,6 +932,15 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
         console.error('[mercadopago] Payment receipt email failed (non-blocking):', err?.message || String(err));
       }
     }
+    // Admin WhatsApp alert, only for débito automático (subscription path)
+    // payments that really posted. Best effort: never blocks settlement.
+    if (correlation.viaSubscription && ctx.notifyDebitPayment && rpcResult.movement_id) {
+      try {
+        await ctx.notifyDebitPayment({ movementId: rpcResult.movement_id });
+      } catch (err) {
+        console.error('[mercadopago] Debit payment alert failed (non-blocking):', err?.message || String(err));
+      }
+    }
   }
 
   const { error: auditWriteError } = await writeMercadopagoAuditEvent(supabaseAdmin, {
@@ -1015,6 +1024,22 @@ export async function handleSubscriptionEvent(ctx, { resource, kind }) {
 
   if (error) {
     return { outcome: 'rpc_error', error: error.message };
+  }
+
+  // Admin WhatsApp alert for a rejected débito charge. The RPC answers
+  // 'status_applied' only the first time it sees this (event_type, resource id),
+  // so that dedup is the at-most-once guarantee. Best effort: never changes the outcome.
+  if (key.eventType === 'subscription_authorized_payment_rejected' && data === 'status_applied' && ctx.notifyDebitRejection) {
+    try {
+      await ctx.notifyDebitRejection({
+        preapprovalId: mpPreapprovalId,
+        authorizedPaymentId: resource.id,
+        paymentStatus: resource.payment?.status ?? resource.status,
+        statusDetail: resource.payment?.status_detail ?? null,
+      });
+    } catch (err) {
+      console.error('[mercadopago] Debit rejection alert failed (non-blocking):', err?.message || String(err));
+    }
   }
 
   return { outcome: data };
