@@ -84,6 +84,13 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 - Al final, el mensaje del ciclo agrega la línea **Links de efectivo: X enviados, Y sin contacto, Z con error, W ya notificados**.
 - Si el envío falla, el resultado del ciclo no cambia (se avisa aparte). Un afiliado cuyo envío falló se puede reintentar volviendo a correr el ciclo; los ya enviados no se repiten.
 
+**Registrar una transferencia (administradores)**: en **Afiliados**, el botón **Registrar transferencia** (ícono de banco, en la fila de un afiliado directo; no aparece para asesores ni afiliados de convenio) asienta el pago de un afiliado por transferencia bancaria sin correr el ciclo mensual. Deja la factura del período, el cargo y el pago en la **cuenta corriente** del afiliado.
+- Campos: **Monto** (mayor a cero), **Fecha de la transferencia**, **Referencia bancaria** (opcional) y **Período** (por defecto el mes actual, hora de Argentina). Se guarda como método "transferencia".
+- **Extender cobertura** viene **apagado**. Un pago del primer mes con la ventana de cobertura ya abierta **no** debe extenderla; activalo sólo en una renovación. Si se activa y no corresponde, el pago igual se asienta y se avisa por qué no se extendió: "el afiliado no tiene ventana de cobertura", "la ventana de cobertura se reinició" o "ese período ya la había extendido".
+- Resultados: **Transferencia registrada: la factura quedó paga.** (con "y la cobertura se extendió un mes" si se extendió); **Pago parcial registrado: la factura sigue pendiente por la diferencia y la cobertura no se extendió.**; **Ya estaba registrado: no se modificó nada** (repetir el mismo período no duplica el pago).
+- Se rechaza, con un mensaje, si el afiliado tiene una **baja pendiente** o si la factura del período ya está **paga** o **cancelada**.
+- Si el afiliado tiene un **débito automático de Mercado Pago pendiente de autorización**, el formulario lo advierte: conviene avisarle que no lo autorice para no pagar dos veces.
+
 Ambos planes incluyen consultas ilimitadas. Un cambio de precio rige solo para nuevas adhesiones: cada afiliado conserva el plan y el precio con los que se adhirió.
 
 **Administradores (`Planes`)**: la lista muestra tipo, opción de pago, si está ofrecido, precio, meses, tamaño y comisión del asesor. Un plan en uso es de solo lectura; para cambiar precio o condiciones use **Crear nueva version** (al ofrecer la nueva, la anterior se retira sola).
