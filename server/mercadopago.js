@@ -810,7 +810,7 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
       event_type: 'payment',
       mp_resource_id: mpResourceId,
       mp_status: payment.status,
-      detail: correlation.detail !== undefined ? String(correlation.detail) : null,
+      detail: correlation.detail != null ? String(correlation.detail) : null,
       outcome: correlation.outcome,
       // A mismatched/stale reference is a human decision (R25); an
       // unlinked subscription or a not-yet-issued invoice self-heals once
