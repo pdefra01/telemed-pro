@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Search, Plus, Edit2, Trash2, AlertCircle, Shield, User as UserIcon,
   Building2, Filter, Key, ShieldCheck, Mail, Phone, MapPin,
-  Calendar, Award, XCircle, Heart, CreditCard, Users, Loader2, CheckCircle2, RefreshCw, FileText, Unlock, UserX, RotateCcw
+  Calendar, Award, XCircle, Heart, CreditCard, Users, Loader2, CheckCircle2, RefreshCw, FileText, Unlock, UserX, RotateCcw, Landmark
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { affiliateRepository, DebitRejection, PlanAssignmentFailedError, ProfileFieldsUpdateFailedError } from '../../repositories/AffiliateRepository';
@@ -14,6 +14,7 @@ import { planRepository } from '../../repositories/PlanRepository';
 import { AffiliateCancellation, Patient, Plan } from '../../types';
 import ResetPasswordModal from '../../components/admin/ResetPasswordModal';
 import { FamilyGroupModal } from '../../components/admin/FamilyGroupModal';
+import { RegisterTransferModal } from '../../components/admin/RegisterTransferModal';
 import { getActivationClaimState } from '../../utils/activationClaim';
 
 // Glass Card for Table Container
@@ -118,6 +119,7 @@ const Affiliates: React.FC = () => {
   // Affiliate cancellations ("Dar de baja") by profile id; empty when they cannot be read.
   const [cancellations, setCancellations] = useState<Map<string, AffiliateCancellation>>(new Map());
   const [cancelTarget, setCancelTarget] = useState<Patient | null>(null);
+  const [transferTarget, setTransferTarget] = useState<Patient | null>(null);
   // Mercado Pago debit rejections by profile id (S5); empty when they cannot be read.
   const [debitRejections, setDebitRejections] = useState<Record<string, DebitRejection>>({});
 
@@ -786,6 +788,15 @@ const Affiliates: React.FC = () => {
                         >
                           <FileText size={16} />
                         </button>
+                        {!patient.isAdvisor && !patient.agreementId && (
+                          <button
+                            onClick={() => setTransferTarget(patient)}
+                            className="p-2 bg-white/5 hover:bg-emerald-500/20 text-emerald-400 rounded-xl transition-colors border border-white/5"
+                            title="Registrar transferencia"
+                          >
+                            <Landmark size={16} />
+                          </button>
+                        )}
                         {shouldShowRenewCoverage(patient, coverageActiveMap) && (
                           <button
                             onClick={() => handleRenewCoverage(patient)}
@@ -1259,6 +1270,14 @@ const Affiliates: React.FC = () => {
           userRole="patient"
           userDni={resetPasswordPatient.dni}
           onClose={() => setResetPasswordPatient(null)}
+        />
+      )}
+
+      {transferTarget && (
+        <RegisterTransferModal
+          patient={{ id: transferTarget.id, name: transferTarget.name }}
+          onClose={() => setTransferTarget(null)}
+          onRegistered={loadAffiliates}
         />
       )}
 

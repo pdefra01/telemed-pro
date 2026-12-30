@@ -48,6 +48,7 @@ vi.mock('../../repositories/AccountMovementRepository', () => ({
   accountMovementRepository: {
     postBillingCharge: vi.fn(),
     postPaymentMovement: vi.fn(),
+    registerManualPayment: vi.fn(),
   },
 }));
 
@@ -335,5 +336,83 @@ describe('BillingService.sendCashLinksForPeriod (cash-payment-link-send S2, S4, 
     mockFetch.mockResolvedValue({ ok: false, json: async () => { throw new Error('bad json'); } });
 
     await expect(billingService.sendCashLinksForPeriod('2026-05')).rejects.toThrow('No pudimos enviar los links de efectivo.');
+  });
+});
+
+describe('BillingService.registerManualPayment (manual-transfer-payment S1, S4, S6)', () => {
+  const base = {
+    entityId: 'aff-1',
+    period: '2026-12',
+    amount: 14999,
+    paidAt: '2026-12-03T15:00:00.000Z',
+    method: 'transferencia',
+    reference: 'REF-123',
+    extendCoverage: false,
+  };
+  const rpcOk = {
+    posted: true, movementId: 'mov-1', invoiceId: 'inv-1', invoiceStatus: 'paid',
+    coverageExtended: false, deferredReason: null,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(accountMovementRepository.registerManualPayment).mockResolvedValue(rpcOk as any);
+  });
+
+  it('forwards the validated input to the RPC and returns the typed result', async () => {
+    const result = await billingService.registerManualPayment({ ...base, paidAt: new Date('2026-12-03T15:00:00.000Z') });
+
+    expect(accountMovementRepository.registerManualPayment).toHaveBeenCalledTimes(1);
+    expect(accountMovementRepository.registerManualPayment).toHaveBeenCalledWith({
+      entityId: 'aff-1', period: '2026-12', amount: 14999,
+      paidAt: '2026-12-03T15:00:00.000Z', method: 'transferencia', reference: 'REF-123', extendCoverage: false,
+    });
+    expect(result).toEqual(rpcOk);
+  });
+
+  it.each([
+    ['amount 0', { amount: 0 }, 'El monto debe ser mayor a cero.'],
+    ['negative amount', { amount: -5 }, 'El monto debe ser mayor a cero.'],
+    ['NaN amount', { amount: NaN }, 'El monto debe ser mayor a cero.'],
+    ['period without month', { period: '2026' }, 'Período inválido: se esperaba el formato AAAA-MM.'],
+    ['period month 13', { period: '2026-13' }, 'Período inválido: se esperaba el formato AAAA-MM.'],
+    ['period with day', { period: '2026-12-01' }, 'Período inválido: se esperaba el formato AAAA-MM.'],
+    ['invalid date', { paidAt: 'no-es-fecha' }, 'La fecha de la transferencia no es válida.'],
+    ['invalid Date object', { paidAt: new Date('x') }, 'La fecha de la transferencia no es válida.'],
+    ['empty entity', { entityId: '' }, 'Falta seleccionar el afiliado.'],
+  ])('rejects %s without calling the RPC', async (_name, patch, message) => {
+    await expect(billingService.registerManualPayment({ ...base, ...patch } as any)).rejects.toThrow(message);
+    expect(accountMovementRepository.registerManualPayment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Acceso denegado: Solo administradores pueden registrar pagos manuales.', 'Acceso denegado: solo los administradores pueden registrar pagos manuales.'],
+    ['El afiliado abc tiene una baja pendiente; no se puede registrar el pago.', 'El afiliado tiene una baja pendiente; no se puede registrar el pago.'],
+    ['La factura del periodo 2026-12 del afiliado abc esta cancelada; no se registra el pago.', 'La factura del período 2026-12 está cancelada; no se registra el pago.'],
+    ['La factura del periodo 2026-12 del afiliado abc ya esta paga; no se registra otro pago.', 'La factura del período 2026-12 ya está paga; no se registra otro pago.'],
+    ['Periodo invalido: se esperaba formato YYYY-MM (recibido: x)', 'Período inválido: se esperaba el formato AAAA-MM.'],
+    ['El monto debe ser mayor a cero (recibido: 0)', 'El monto debe ser mayor a cero.'],
+    ['Afiliado abc no encontrado', 'Afiliado no encontrado.'],
+    ['connection reset', 'No pudimos registrar la transferencia: connection reset'],
+  ])('maps the RPC error %j to a Spanish message', async (raw, expected) => {
+    vi.mocked(accountMovementRepository.registerManualPayment).mockRejectedValue({ message: raw });
+
+    await expect(billingService.registerManualPayment(base)).rejects.toThrow(expected);
+  });
+
+  it.each([
+    ['already_posted', { posted: false, deferredReason: 'already_posted', coverageExtended: false }],
+    ['partial_payment', { posted: true, invoiceStatus: 'issued', deferredReason: 'partial_payment', coverageExtended: false }],
+    ['no_window', { posted: true, deferredReason: 'no_window', coverageExtended: false }],
+    ['window_reset', { posted: true, deferredReason: 'window_reset', coverageExtended: false }],
+    ['period_already_extended', { posted: true, deferredReason: 'period_already_extended', coverageExtended: false }],
+  ])('passes through the %s outcome unchanged', async (reason, patch) => {
+    vi.mocked(accountMovementRepository.registerManualPayment).mockResolvedValue({ ...rpcOk, ...patch } as any);
+
+    const result = await billingService.registerManualPayment({ ...base, extendCoverage: true });
+
+    expect(result.deferredReason).toBe(reason);
+    expect(result.coverageExtended).toBe(false);
+    expect(result.posted).toBe(patch.posted);
   });
 });

@@ -1,4 +1,5 @@
 import { supabase } from '../services/supabase';
+import type { ManualPaymentResult } from '../types';
 
 export type AffiliatePaymentStatus = 'current' | 'pending' | 'overdue';
 
@@ -144,6 +145,41 @@ export class AccountMovementRepository {
 
     if (error) throw error;
     return this.mapMovement(data);
+  }
+
+  /**
+   * Admin: registers a bank-transfer payment (invoice upsert + charge + payment
+   * + optional coverage extension, one transaction) via `register_manual_payment`.
+   * `paidAt` must already be an ISO string. Idempotent per (entity, period).
+   */
+  async registerManualPayment(params: {
+    entityId: string;
+    period: string;
+    amount: number;
+    paidAt: string;
+    method: string;
+    reference: string | null;
+    extendCoverage: boolean;
+  }): Promise<ManualPaymentResult> {
+    const { data, error } = await supabase.rpc('register_manual_payment', {
+      p_entity_id: params.entityId,
+      p_period: params.period,
+      p_amount: params.amount,
+      p_paid_at: params.paidAt,
+      p_method: params.method,
+      p_reference: params.reference,
+      p_extend_coverage: params.extendCoverage,
+    });
+
+    if (error) throw error;
+    return {
+      posted: !!data?.posted,
+      movementId: data?.movement_id ?? null,
+      invoiceId: data?.invoice_id ?? null,
+      invoiceStatus: data?.invoice_status ?? null,
+      coverageExtended: !!data?.coverage_extended,
+      deferredReason: data?.deferred_reason ?? null,
+    };
   }
 
   private mapMovement(row: any): AccountMovement {
