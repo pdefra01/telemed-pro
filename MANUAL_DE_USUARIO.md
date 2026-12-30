@@ -84,6 +84,12 @@ Desde la sección **Mi Perfil**, el afiliado titular puede mantener actualizada 
 - Al final, el mensaje del ciclo agrega la línea **Links de efectivo: X enviados, Y sin contacto, Z con error, W ya notificados**.
 - Si el envío falla, el resultado del ciclo no cambia (se avisa aparte). Un afiliado cuyo envío falló se puede reintentar volviendo a correr el ciclo; los ya enviados no se repiten.
 
+**Recordatorio del ciclo mensual (administradores)**: en **OCC Billing Center** (`/billing`), arriba de todo, aparece el aviso **Todavía no corriste el ciclo de facturación de AAAA-MM.** con el botón **Ir a Procesar Ciclo Mensual**, que lleva al botón **Procesar Ciclo Mensual** (no corre el ciclo solo).
+- Se muestra desde el **primer día hábil del mes** (lunes a viernes, calendario de Argentina; por ahora no se tienen en cuenta los feriados) y mientras el período actual no tenga una corrida registrada. No aparece sábados ni domingos.
+- El período es el mismo que usa el ciclo: el **mes en UTC**. A la noche del último día del mes (hora de Argentina) el aviso espera al mes siguiente.
+- Cada vez que el ciclo termina bien, incluso si no facturó nada porque todo ya existía, se **registra la corrida** y el aviso desaparece. Si el ciclo falla, no se registra.
+- Si no se pueden leer las corridas, el aviso simplemente no se muestra. No hay envío automático, ni correo ni notificaciones.
+
 **Alta, antigüedad y primer cobro (administradores)**: en **Afiliados > Afiliados Activos**, bajo el nombre de cada afiliado directo (no aparece para asesores) se ve **Alta** (fecha de alta de la cuenta), **Antigüedad** (tiempo desde el alta: días si es menos de un mes, luego meses y años) y **Primer cobro** (fecha del primer pago registrado, o **Sin cobros registrados** si todavía no hay). Las fechas son d/m/aaaa en hora de Argentina. El primer cobro se registra desde la incorporación de esta función: los afiliados con pagos anteriores sin fecha verificada muestran **Sin cobros registrados**.
 
 **Registrar una transferencia (administradores)**: en **Afiliados**, el botón **Registrar transferencia** (ícono de banco, en la fila de un afiliado directo; no aparece para asesores ni afiliados de convenio) asienta el pago de un afiliado por transferencia bancaria sin correr el ciclo mensual. Deja la factura del período, el cargo y el pago en la **cuenta corriente** del afiliado.

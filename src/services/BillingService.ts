@@ -4,6 +4,7 @@ import { invoiceRepository } from '../repositories/InvoiceRepository';
 import { taxRepository } from '../repositories/TaxRepository';
 import { planRepository } from '../repositories/PlanRepository';
 import { accountMovementRepository } from '../repositories/AccountMovementRepository';
+import { billingCycleRunRepository } from '../repositories/BillingCycleRunRepository';
 import { billingEngine } from './BillingEngine';
 import { calculateElapsedMonths, classifyBillingPeriod } from './CoverageWindowBilling';
 import { supabase } from './supabase';
@@ -232,12 +233,32 @@ export class BillingService {
     const agreementsAmount = agreementInvoices.reduce((acc, curr) => acc + (curr.totalAmount || 0), 0);
     const totalAmount = agreementsAmount + individualsAmount;
 
-    return {
+    const result = {
       processedAgreements: agreementInvoices.length,
       processedIndividuals,
       totalAmount,
       skippedNoWindow,
     };
+
+    // Record the run (S10) once the cycle completed, even if it invoiced 0.
+    // A recording failure never turns a completed cycle into an error.
+    try {
+      await billingCycleRunRepository.record(period, {
+        processedAgreements: result.processedAgreements,
+        processedIndividuals,
+        totalAmount,
+        skippedNoWindow: skippedNoWindow.length,
+      });
+    } catch (recordError) {
+      console.error('No se pudo registrar la corrida del ciclo de facturación', recordError);
+    }
+
+    return result;
+  }
+
+  /** True when the monthly cycle has a recorded run for the period (YYYY-MM). Throws on read errors. */
+  async hasCycleRunForPeriod(period: string): Promise<boolean> {
+    return billingCycleRunRepository.hasRunForPeriod(period);
   }
 
   /**
