@@ -269,6 +269,20 @@ export function resolveOccurredAt(resource, kind) {
   return null;
 }
 
+/**
+ * MP preapproval ids are 32 lowercase hex chars. Used to tell a real id apart
+ * from placeholder text (e.g. 'missing_preapproval_id') stored in an audit
+ * row's `detail`, which must never be fed back as a lookup hint.
+ */
+export function isPreapprovalId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+}
+
+/** Positive finite amount check (a 0-amount approved payment settles nothing). */
+function isPositiveAmount(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 // ── handlePaymentSettlement ───────────────────────────────────────────────
 
 const ADHESION_CHECKOUT_REFERENCE_PATTERN = /^adhesion:([^:]+):checkout$/;
@@ -528,6 +542,10 @@ async function handleAdhesionCheckoutPayment(ctx, payment, adhesionId) {
   }
 
   if (payment.status === 'approved') {
+    // A 0-amount approved checkout payment paid nothing: never mark the request paid.
+    if (!isPositiveAmount(payment.transaction_amount)) {
+      return done({ outcome: 'zero_amount' }, { outcome: 'zero_amount', resolution_state: 'final', amount: 0 });
+    }
     if (adhesion.payment_status !== 'approved') {
       const { error: updateError } = await supabaseAdmin
         .from('adhesion_requests')
@@ -791,6 +809,38 @@ export async function handlePaymentSettlement(ctx, { paymentId, preapprovalId = 
       posted: false,
       auditError: auditWriteError ? auditWriteError.message : null,
     };
+  }
+
+  // An approved payment of amount 0 (not a finite number > 0) settles nothing:
+  // no movement, receipt, notification or first_paid_at. Audited as final so
+  // the sweep never retries it.
+  if (!isPositiveAmount(payment.transaction_amount)) {
+    const { error: auditWriteError } = await writeMercadopagoAuditEvent(supabaseAdmin, {
+      event_type: 'payment',
+      mp_resource_id: mpResourceId,
+      mp_status: payment.status,
+      outcome: 'zero_amount',
+      resolution_state: 'final',
+      detail: null,
+      invoice_id: null,
+      profile_id: null,
+      amount: 0,
+    });
+    return {
+      outcome: 'zero_amount',
+      posted: false,
+      auditError: auditWriteError ? auditWriteError.message : null,
+    };
+  }
+
+  // The caller may not know the preapproval (payment-topic webhook with no
+  // external_reference): fall back to the one the re-fetched payment carries.
+  // Best effort: the exact field (preapproval_id / metadata.preapproval_id) is
+  // UNVERIFIED against live Mercado Pago. The hint only selects the
+  // subscription row; the billed entity still comes from that row (R25) and a
+  // disagreeing adhesion subscription still refuses with ref_mismatch.
+  if (!preapprovalId) {
+    preapprovalId = payment.preapproval_id || payment.metadata?.preapproval_id || null;
   }
 
   const externalRef = `payment:mercadopago:${mpResourceId}`;
@@ -1115,6 +1165,9 @@ function subscriptionKindForEventType(eventType) {
 export function classifyPaymentSettlementOutcome(result) {
   if (result.outcome === 'fetch_failed') return 'still_pending';
 
+  // An approved payment of amount 0 settles nothing and never will.
+  if (result.outcome === 'zero_amount') return 'resolved';
+
   if (result.outcome === 'not_approved') {
     // A non-terminal MP status (pending/in_process/authorized/in_mediation)
     // may still become 'approved' later — worth another attempt. A terminal
@@ -1328,7 +1381,10 @@ async function runPassA(ctx, options, summary) {
         // `detail` carries the preapproval id ONLY on the two outcomes that
         // came from the subscription-correlation branch of `correlateInvoice`
         // — there is nowhere else this row remembers it.
+        // A placeholder such as 'missing_preapproval_id' is not an id: pass null so
+        // handlePaymentSettlement can resolve it from the payment itself.
         const preapprovalHint = (row.outcome === 'subscription_not_linked' || row.outcome === 'no_open_invoice')
+          && isPreapprovalId(row.detail)
           ? row.detail
           : null;
 
