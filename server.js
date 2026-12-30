@@ -446,6 +446,8 @@ app.post('/api/adhesion/:id/send-payment-link', async (req, res) => {
  * never finished paying (the adhesion form blocks a retry: the DNI exists).
  */
 app.get('/api/admin/whatsapp-status', requireAuth, requireAdmin, whatsappStatusHandler({ waha }));
+// Test message for the débito automático WhatsApp alerts (admin-only, 30 s cooldown).
+app.post('/api/admin/debit-alert-test', requireAuth, requireAdmin, debitAlertTestHandler({ waha, phonesEnv: process.env.DEBIT_PAYMENT_ALERT_PHONES }));
 
 app.post('/api/affiliates/:id/send-payment-link', requireAuth, requireAdmin, async (req, res) => {
   if (!mercadoPagoEnabled) {
