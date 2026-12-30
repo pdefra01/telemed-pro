@@ -2221,6 +2221,25 @@ describe('handlePaymentSettlement: débito automático payments carrying the pre
     expect(supabaseAdmin.rpc).toHaveBeenCalledWith('record_mercadopago_payment_audit_event', expect.objectContaining({ p_outcome: 'subscription_not_linked', p_resolution_state: 'pending' }));
   });
 
+  it('reports rpc_error, never posting, when the adhesion subscription lookup fails', async () => {
+    const supabaseAdmin = createSupabaseStub({
+      tables: { affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: null, error: { message: 'boom' } }) } },
+      rpcResult: posted,
+    });
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'rpc_error', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('defers as subscription_not_linked when the adhesion subscription has no preapproval id yet (reserved enrollment)', async () => {
+    const supabaseAdmin = stubWith({ sub: { profile_id: 'profile-d1', mp_preapproval_id: null } });
+    const result = await handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(approved) }, { paymentId: 'pay-d1' });
+
+    expect(result).toMatchObject({ outcome: 'subscription_not_linked', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
   it('still refuses any other unrecognised reference with ref_mismatch', async () => {
     const supabaseAdmin = stubWith();
     const result = await handlePaymentSettlement(
