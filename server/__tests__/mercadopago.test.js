@@ -1508,10 +1508,10 @@ describe('runDeferredReconciliation', () => {
     it('resolves a payment-topic deferral by re-entering handlePaymentSettlement, using detail as the preapproval hint (R1/R3)', async () => {
       const tables = {
         mercadopago_events: [
-          { id: 'evt-1', event_type: 'payment', mp_resource_id: 'pay-500', outcome: 'no_open_invoice', detail: 'preap-500', resolution_state: 'pending', attempt_count: 1, created_at: '2026-07-01T00:00:00Z' },
+          { id: 'evt-1', event_type: 'payment', mp_resource_id: 'pay-500', outcome: 'no_open_invoice', detail: '0123456789abcdef0123456789abcdef', resolution_state: 'pending', attempt_count: 1, created_at: '2026-07-01T00:00:00Z' },
         ],
         affiliate_payment_subscriptions: [
-          { id: 'sub-500', profile_id: 'prof-1', mp_preapproval_id: 'preap-500', status: 'authorized' },
+          { id: 'sub-500', profile_id: 'prof-1', mp_preapproval_id: '0123456789abcdef0123456789abcdef', status: 'authorized' },
         ],
         invoices: [
           { id: 'inv-1', entity_type: 'affiliate', entity_id: 'prof-1', status: 'issued', period: '2026-07', total_amount: 1000 },
@@ -2265,5 +2265,193 @@ describe('handlePaymentSettlement: débito automático payments carrying the pre
 
     expect(result).toMatchObject({ outcome: 'ref_mismatch', posted: false });
     expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+});
+
+describe('handlePaymentSettlement: débito payment without external_reference resolves the preapproval from the payment itself', () => {
+  const PREAP = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const approved = { id: 'pay-u1', status: 'approved', transaction_amount: 5000, external_reference: null, date_approved: '2026-12-09T14:34:00Z' };
+  const subscription = { profile_id: 'profile-u1', mp_preapproval_id: PREAP };
+  const invoice = { id: 'inv-u1', entity_id: 'profile-u1', entity_type: 'affiliate', status: 'issued', total_amount: 5000 };
+  const posted = { data: { posted: true, movement_id: 'mv-u1', invoice_id: 'inv-u1', invoice_status: 'paid', coverage_extended: true, deferred_reason: null }, error: null };
+  const stub = () => createSupabaseStub({
+    tables: {
+      affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: subscription, error: null }) },
+      invoices: { maybeSingle: async () => ({ data: invoice, error: null }) },
+    },
+    rpcResult: posted,
+  });
+  const run = (supabaseAdmin, payment, args = {}) =>
+    handlePaymentSettlement({ supabaseAdmin, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: 'pay-u1', ...args });
+
+  it('posts through the subscription using payment.preapproval_id when no preapprovalId argument is given', async () => {
+    const supabaseAdmin = stub();
+    const result = await run(supabaseAdmin, { ...approved, preapproval_id: PREAP });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.objectContaining({ p_entity_id: 'profile-u1', p_invoice_id: 'inv-u1' }));
+  });
+
+  it('falls back to payment.metadata.preapproval_id', async () => {
+    const result = await run(stub(), { ...approved, metadata: { preapproval_id: PREAP } });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it('still reports no_open_invoice/missing_preapproval_id when neither argument nor payment carry an id', async () => {
+    const supabaseAdmin = stub();
+    const result = await run(supabaseAdmin, approved);
+    expect(result).toMatchObject({ outcome: 'no_open_invoice', posted: false });
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('record_mercadopago_payment_audit_event', expect.objectContaining({ p_detail: 'missing_preapproval_id' }));
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('the explicit preapprovalId argument wins over the payment field', async () => {
+    const supabaseAdmin = stub();
+    const result = await run(supabaseAdmin, { ...approved, preapproval_id: 'f'.repeat(32) }, { preapprovalId: PREAP });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+  });
+
+  it('a preapproval on the payment that disagrees with the adhesion subscription still refuses with ref_mismatch', async () => {
+    const supabaseAdmin = stub();
+    const result = await run(supabaseAdmin, { ...approved, external_reference: 'adhesion:adh-1', preapproval_id: 'f'.repeat(32) });
+    expect(result).toMatchObject({ outcome: 'ref_mismatch', posted: false });
+    expect(supabaseAdmin.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+});
+
+describe('Pass A: preapproval hint sanity for unlinked débito rows', () => {
+  const PREAP = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const build = ({ detail, payment, outcome = 'no_open_invoice' }) => {
+    const tables = {
+      mercadopago_events: [
+        { id: 'evt-h', event_type: 'payment', mp_resource_id: 'pay-h', outcome, detail, resolution_state: 'pending', attempt_count: 3, created_at: '2026-07-01T00:00:00Z' },
+      ],
+      affiliate_payment_subscriptions: [{ id: 'sub-h', profile_id: 'prof-h', mp_preapproval_id: PREAP, status: 'authorized' }],
+      invoices: [{ id: 'inv-h', entity_type: 'affiliate', entity_id: 'prof-h', status: 'issued', period: '2026-07', total_amount: 1000 }],
+    };
+    const mpFetch = vi.fn(async (path) => {
+      if (path === '/v1/payments/pay-h') return payment;
+      throw new Error(`Unexpected path: ${path}`);
+    });
+    const rpcHandler = (name) => {
+      if (name === 'post_payment_movement_from_webhook') return { data: { posted: true, movement_id: 'mv-h', invoice_id: 'inv-h', invoice_status: 'paid', coverage_extended: true, deferred_reason: null }, error: null };
+      if (name === 'record_mercadopago_payment_audit_event') return { data: null, error: null };
+      if (name === 'mark_mercadopago_event_resolution') return { data: true, error: null };
+      if (name === 'issue_debito_period_invoice') return { data: { issued: false, reason: 'no_plan', invoice_id: null }, error: null };
+      throw new Error(`Unexpected RPC: ${name}`);
+    };
+    const supabaseAdmin = createReconciliationStub({ tables, rpcHandler });
+    const lookedUp = [];
+    const origFrom = supabaseAdmin.from;
+    supabaseAdmin.from = (t) => {
+      const b = origFrom(t);
+      if (t !== 'affiliate_payment_subscriptions') return b;
+      const origEq = b.eq;
+      b.eq = (col, val) => { if (col === 'mp_preapproval_id') lookedUp.push(val); return origEq(col, val); };
+      return b;
+    };
+    return { supabaseAdmin, mpFetch, lookedUp };
+  };
+  const base = { id: 'pay-h', status: 'approved', transaction_amount: 1000, external_reference: null, date_approved: '2026-07-05T00:00:00Z' };
+
+  it("resolves a row whose detail is the 'missing_preapproval_id' placeholder from payment.preapproval_id, never looking up the placeholder", async () => {
+    const { supabaseAdmin, mpFetch, lookedUp } = build({ detail: 'missing_preapproval_id', payment: { ...base, preapproval_id: PREAP } });
+    const summary = await runDeferredReconciliation({ supabaseAdmin, mpFetch }, {});
+    expect(summary.resolved).toBe(1);
+    expect(lookedUp).not.toContain('missing_preapproval_id');
+    expect(lookedUp).toContain(PREAP);
+  });
+
+  it('keeps the row pending, never looking up the placeholder, when no id exists anywhere', async () => {
+    const { supabaseAdmin, mpFetch, lookedUp } = build({ detail: 'missing_preapproval_id', payment: base });
+    const summary = await runDeferredReconciliation({ supabaseAdmin, mpFetch }, {});
+    expect(summary.resolved).toBe(0);
+    expect(summary.stillPending).toBe(1);
+    expect(lookedUp).toEqual([]);
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('mark_mercadopago_event_resolution', expect.objectContaining({ p_resolution_state: 'pending', p_outcome: 'no_open_invoice' }));
+  });
+
+  it('still uses a real 32-hex detail as the hint, as before', async () => {
+    const { supabaseAdmin, mpFetch, lookedUp } = build({ detail: PREAP, payment: base, outcome: 'subscription_not_linked' });
+    const summary = await runDeferredReconciliation({ supabaseAdmin, mpFetch }, {});
+    expect(summary.resolved).toBe(1);
+    expect(lookedUp).toContain(PREAP);
+  });
+});
+
+describe('handlePaymentSettlement: approved zero-amount payments', () => {
+  const posted = { data: { posted: true, movement_id: 'mv-z', invoice_id: 'inv-z', invoice_status: 'paid', coverage_extended: true, deferred_reason: null }, error: null };
+  const invoice = { id: 'inv-z', entity_id: 'profile-z', entity_type: 'affiliate', status: 'issued', total_amount: 0 };
+  const stubZ = () => {
+    const stub = createSupabaseStub({
+      tables: {
+        affiliate_payment_subscriptions: { maybeSingle: async () => ({ data: { profile_id: 'profile-z', mp_preapproval_id: 'p'.repeat(32) }, error: null }) },
+        invoices: { maybeSingle: async () => ({ data: invoice, error: null }) },
+      },
+      rpcResult: posted,
+    });
+    const inserted = [];
+    const origFrom = stub.from;
+    stub.from = (t) => {
+      const b = origFrom(t);
+      if (t === 'notifications') b.insert = async (row) => { inserted.push(row); return { data: null, error: null }; };
+      return b;
+    };
+    return { stub, inserted };
+  };
+
+  for (const amount of [0, null, undefined, 'abc', -5]) {
+    it('audits zero_amount (final) and posts nothing for approved amount ' + String(amount), async () => {
+      const { stub, inserted } = stubZ();
+      const sendPaymentReceipt = vi.fn();
+      const payment = { id: 'pay-z', status: 'approved', transaction_amount: amount, external_reference: null, preapproval_id: 'p'.repeat(32), date_approved: '2026-07-05T00:00:00Z' };
+      const result = await handlePaymentSettlement({ supabaseAdmin: stub, mpFetch: vi.fn().mockResolvedValue(payment), sendPaymentReceipt }, { paymentId: 'pay-z' });
+
+      expect(result).toMatchObject({ outcome: 'zero_amount', posted: false });
+      expect(stub.rpc).not.toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+      expect(stub.rpc).not.toHaveBeenCalledWith('issue_debito_period_invoice', expect.anything());
+      expect(sendPaymentReceipt).not.toHaveBeenCalled();
+      expect(inserted).toEqual([]);
+      expect(stub.rpc).toHaveBeenCalledWith('record_mercadopago_payment_audit_event', expect.objectContaining({
+        p_outcome: 'zero_amount', p_resolution_state: 'final', p_amount: 0, p_mp_resource_id: 'pay-z',
+      }));
+    });
+  }
+
+  it('still settles an approved payment whose amount arrives as a positive numeric string', async () => {
+    const { stub } = stubZ();
+    const payment = { id: 'pay-z', status: 'approved', transaction_amount: '14999.00', preapproval_id: 'p'.repeat(32), date_approved: '2026-12-09T14:34:00Z' };
+    const result = await handlePaymentSettlement({ supabaseAdmin: stub, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: 'pay-z' });
+    expect(result.outcome).not.toBe('zero_amount');
+    expect(stub.rpc).toHaveBeenCalledWith('post_payment_movement_from_webhook', expect.anything());
+  });
+
+  it('does not mark an adhesion checkout payment of amount 0 as paid', async () => {
+    const { stub } = stubZ();
+    const update = vi.fn();
+    const origFrom = stub.from;
+    stub.from = (t) => {
+      const b = origFrom(t);
+      if (t === 'adhesion_requests') {
+        b.maybeSingle = async () => ({ data: { id: 'adh-z', status: 'pending', approved_profile_id: null, payment_status: 'pending', mp_payment_id: null }, error: null });
+        b.update = (...a) => { update(...a); return b; };
+      }
+      return b;
+    };
+    const payment = { id: 'pay-z', status: 'approved', transaction_amount: 0, external_reference: 'adhesion:adh-z:checkout' };
+    const result = await handlePaymentSettlement({ supabaseAdmin: stub, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: 'pay-z' });
+    expect(result).toMatchObject({ outcome: 'zero_amount', posted: false });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('classifies zero_amount as resolved for the sweep', () => {
+    expect(classifyPaymentSettlementOutcome({ outcome: 'zero_amount', posted: false })).toBe('resolved');
+  });
+
+  it('leaves a positive amount unchanged (posts and notifies)', async () => {
+    const { stub, inserted } = stubZ();
+    const payment = { id: 'pay-z', status: 'approved', transaction_amount: 10, external_reference: null, preapproval_id: 'p'.repeat(32), date_approved: '2026-07-05T00:00:00Z' };
+    const result = await handlePaymentSettlement({ supabaseAdmin: stub, mpFetch: vi.fn().mockResolvedValue(payment) }, { paymentId: 'pay-z' });
+    expect(result).toMatchObject({ outcome: 'posted', posted: true });
+    expect(inserted.length).toBe(1);
   });
 });
