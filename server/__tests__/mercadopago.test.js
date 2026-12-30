@@ -2528,3 +2528,75 @@ describe('handlePaymentSettlement: admin alert for débito automático payments 
     expect(result).toMatchObject({ outcome: 'posted', posted: true, movement_id: 'mv-a' });
   });
 });
+
+
+describe('handleSubscriptionEvent: admin alert for rejected débito charges (notifyDebitRejection)', () => {
+  const rejectedProcessed = {
+    id: 'ap-30', status: 'processed', preapproval_id: 'preap-30', last_modified: '2026-03-15T13:00:00Z',
+    payment: { id: 'pay-30', status: 'rejected', status_detail: 'cc_rejected_insufficient_amount' },
+  };
+  const db = (data) => createSupabaseStub({ rpcResult: { data, error: null } });
+
+  it('notifies once with the rejection data on processed + rejected nested payment (status_applied)', async () => {
+    const notifyDebitRejection = vi.fn().mockResolvedValue(undefined);
+    const result = await handleSubscriptionEvent({ supabaseAdmin: db('status_applied'), notifyDebitRejection }, { resource: rejectedProcessed, kind: 'authorized_payment' });
+    expect(result).toEqual({ outcome: 'status_applied' });
+    expect(notifyDebitRejection).toHaveBeenCalledTimes(1);
+    expect(notifyDebitRejection).toHaveBeenCalledWith({
+      preapprovalId: 'preap-30', authorizedPaymentId: 'ap-30', paymentStatus: 'rejected', statusDetail: 'cc_rejected_insufficient_amount',
+    });
+  });
+
+  it('notifies on a recycling invoice (status_applied) with the invoice status and no detail', async () => {
+    const notifyDebitRejection = vi.fn();
+    await handleSubscriptionEvent(
+      { supabaseAdmin: db('status_applied'), notifyDebitRejection },
+      { resource: { id: 'ap-31', status: 'recycling', preapproval_id: 'preap-31', last_modified: '2026-03-15T13:00:00Z' }, kind: 'authorized_payment' }
+    );
+    expect(notifyDebitRejection).toHaveBeenCalledWith({
+      preapprovalId: 'preap-31', authorizedPaymentId: 'ap-31', paymentStatus: 'recycling', statusDetail: null,
+    });
+  });
+
+  it.each(['duplicate_event', 'transition_ignored', 'unknown_subscription'])('does not notify when the RPC returns %s', async (data) => {
+    const notifyDebitRejection = vi.fn();
+    const result = await handleSubscriptionEvent({ supabaseAdmin: db(data), notifyDebitRejection }, { resource: rejectedProcessed, kind: 'authorized_payment' });
+    expect(result).toEqual({ outcome: data });
+    expect(notifyDebitRejection).not.toHaveBeenCalled();
+  });
+
+  it('does not notify on an RPC error', async () => {
+    const notifyDebitRejection = vi.fn();
+    const supabaseAdmin = createSupabaseStub({ rpcResult: { data: null, error: { message: 'boom' } } });
+    await handleSubscriptionEvent({ supabaseAdmin, notifyDebitRejection }, { resource: rejectedProcessed, kind: 'authorized_payment' });
+    expect(notifyDebitRejection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['preapproval cancelled', { id: 'preap-32', status: 'cancelled' }, 'preapproval'],
+    ['preapproval paused', { id: 'preap-33', status: 'paused' }, 'preapproval'],
+    ['preapproval authorized', { id: 'preap-34', status: 'authorized' }, 'preapproval'],
+    ['scheduled invoice', { id: 'ap-35', status: 'scheduled', preapproval_id: 'preap-35' }, 'authorized_payment'],
+    ['successful processed invoice', { id: 'ap-36', status: 'processed', preapproval_id: 'preap-36', payment: { id: 'p', status: 'approved' } }, 'authorized_payment'],
+  ])('does not notify for %s', async (_name, resource, kind) => {
+    const notifyDebitRejection = vi.fn();
+    await handleSubscriptionEvent({ supabaseAdmin: db('status_applied'), notifyDebitRejection }, { resource, kind });
+    expect(notifyDebitRejection).not.toHaveBeenCalled();
+  });
+
+  it('a throwing or rejecting notifier never changes the outcome', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const notifyDebitRejection of [vi.fn(() => { throw new Error('sync'); }), vi.fn().mockRejectedValue(new Error('async'))]) {
+      const result = await handleSubscriptionEvent({ supabaseAdmin: db('status_applied'), notifyDebitRejection }, { resource: rejectedProcessed, kind: 'authorized_payment' });
+      expect(result).toEqual({ outcome: 'status_applied' });
+      expect(notifyDebitRejection).toHaveBeenCalledTimes(1);
+    }
+    errSpy.mockRestore();
+  });
+
+  it('works unchanged when no notifier is injected', async () => {
+    const result = await handleSubscriptionEvent({ supabaseAdmin: db('status_applied') }, { resource: rejectedProcessed, kind: 'authorized_payment' });
+    expect(result).toEqual({ outcome: 'status_applied' });
+  });
+});
+

@@ -287,3 +287,42 @@ describe('startDebitRejectionJob', () => {
     job.stop();
   });
 });
+
+
+describe('notifiers wiring', () => {
+  it('hands both notifiers to the replay ctx of the sync run', async () => {
+    const notifyDebitPayment = vi.fn();
+    const notifyDebitRejection = vi.fn().mockResolvedValue(undefined);
+    const supabaseAdmin = createSupabaseStub({
+      subscriptions: [{ id: 's1', mp_preapproval_id: 'pre-1', status: 'authorized' }],
+    });
+    const rejected = {
+      id: 'ap-9', status: 'processed', preapproval_id: 'pre-1', last_modified: RECENT,
+      payment: { id: 'pay-9', status: 'rejected', status_detail: 'cc_rejected_other_reason' },
+    };
+    const mpFetch = vi.fn(async (path) => {
+      if (path === SEARCH('pre-1')) return { paging: { total: 1 }, results: [rejected] };
+      if (path === '/authorized_payments/ap-9') return rejected;
+      if (path === '/v1/payments/pay-9') return { id: 'pay-9', status: 'rejected' };
+      throw new Error('unexpected ' + path);
+    });
+    await runDebitRejectionSync({ supabaseAdmin, mpFetch, logger: quietLogger(), notifyDebitPayment, notifyDebitRejection });
+    expect(notifyDebitRejection).toHaveBeenCalledWith({
+      preapprovalId: 'pre-1', authorizedPaymentId: 'ap-9', paymentStatus: 'rejected', statusDetail: 'cc_rejected_other_reason',
+    });
+  });
+
+  it('hands both notifiers through the job tick', async () => {
+    const notifyDebitRejection = vi.fn().mockResolvedValue(undefined);
+    const rejected = { id: 'ap-8', status: 'recycling', preapproval_id: 'pre-1', last_modified: RECENT };
+    const mpFetch = vi.fn(async (path) => {
+      if (path === SEARCH('pre-1')) return { paging: { total: 1 }, results: [rejected] };
+      if (path === '/authorized_payments/ap-8') return rejected;
+      throw new Error('unexpected ' + path);
+    });
+    const supabaseAdmin = createSupabaseStub({ subscriptions: [{ id: 's1', mp_preapproval_id: 'pre-1', status: 'authorized' }] });
+    const job = startDebitRejectionJob({ supabaseAdmin, mpFetch, intervalMs: 60_000, logger: quietLogger(), notifyDebitPayment: vi.fn(), notifyDebitRejection });
+    await vi.waitFor(() => expect(notifyDebitRejection).toHaveBeenCalledTimes(1));
+    job.stop();
+  });
+});

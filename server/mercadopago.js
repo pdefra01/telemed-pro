@@ -1026,6 +1026,22 @@ export async function handleSubscriptionEvent(ctx, { resource, kind }) {
     return { outcome: 'rpc_error', error: error.message };
   }
 
+  // Admin WhatsApp alert for a rejected débito charge. The RPC answers
+  // 'status_applied' only the first time it sees this (event_type, resource id),
+  // so that dedup is the at-most-once guarantee. Best effort: never changes the outcome.
+  if (key.eventType === 'subscription_authorized_payment_rejected' && data === 'status_applied' && ctx.notifyDebitRejection) {
+    try {
+      await ctx.notifyDebitRejection({
+        preapprovalId: mpPreapprovalId,
+        authorizedPaymentId: resource.id,
+        paymentStatus: resource.payment?.status ?? resource.status,
+        statusDetail: resource.payment?.status_detail ?? null,
+      });
+    } catch (err) {
+      console.error('[mercadopago] Debit rejection alert failed (non-blocking):', err?.message || String(err));
+    }
+  }
+
   return { outcome: data };
 }
 

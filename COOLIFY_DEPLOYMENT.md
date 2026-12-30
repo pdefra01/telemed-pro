@@ -48,7 +48,7 @@ Configurar estas variables en la sección **Environment Variables** de Coolify p
 | `WHATSAPP_GATEWAY_URL` | URL **interna** del gateway de WhatsApp (ver sección 4) | `http://waha:3000` |
 | `WHATSAPP_GATEWAY_API_KEY` | Clave con la que `server.js` llama al gateway | `(cadena larga aleatoria)` |
 | `WHATSAPP_GATEWAY_SESSION` | Nombre de la sesión del gateway (opcional) | `default` |
-| `DEBIT_PAYMENT_ALERT_PHONES` | Teléfonos (separados por coma, ej. `3870000000,3871111111`) que reciben un WhatsApp cuando se acredita un pago por débito automático. Requiere el gateway de WhatsApp. Vacío o sin definir = sin avisos (opcional). Los números inválidos se ignoran | `3870000000` |
+| `DEBIT_PAYMENT_ALERT_PHONES` | Teléfonos (separados por coma, ej. `3870000000,3871111111`) que reciben un WhatsApp cuando se acredita un pago por débito automático y también cuando un cobro por débito automático es rechazado o falla. Requiere el gateway de WhatsApp. Vacío o sin definir = sin avisos (opcional). Los números inválidos se ignoran | `3870000000` |
 | `WHATSAPP_BOT_ENABLED` | Activa el bot de WhatsApp (sección 5). Solo `true` lo activa | `true` |
 | `WHATSAPP_WEBHOOK_HMAC_KEY` | Clave con la que WAHA firma los webhooks del bot; debe ser igual a `WHATSAPP_HOOK_HMAC_KEY` del servicio WAHA | `(cadena larga aleatoria)` |
 | `GEMINI_API_KEY` | Clave de la API de Gemini para el bot (Google AI Studio, proyecto con facturación activa) | `AIza...` |
