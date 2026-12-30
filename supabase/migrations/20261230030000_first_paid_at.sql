@@ -12,6 +12,7 @@
 --                                       reached by post_cash_period_payment and the MP webhook
 --   post_payment_movement               (20260722010000)  'Conciliar Pago': receives no date, so now()
 --   post_adhesion_checkout_payment      (20261121020000)  date: adhesion_requests.paid_at (now() if NULL)
+-- Also replaced: guard_profile_privileged_columns (20261111000000) now guards first_paid_at.
 -- Not touched: post_manual_adjustment (generic ledger correction, no invoice, no payment date;
 -- would invent a date), issue_debito_period_invoice and post_billing_charge (charges only).
 
@@ -780,5 +781,67 @@ BEGIN
     v_result := v_result || jsonb_build_object('deferred_reason', v_deferred);
   END IF;
   RETURN v_result;
+END;
+$$;
+
+-- first_paid_at is privileged like plan_status: a patient (self-update RLS policy) must not edit it
+-- through the API. Full latest definition (20261111000000) plus the one column; the payment RPCs
+-- are SECURITY DEFINER (current_user = owner), so they are not restricted. Grants/comment are kept.
+CREATE OR REPLACE FUNCTION public.guard_profile_privileged_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  -- Only direct writes through the API roles are restricted.
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    -- Profiles are created only by handle_new_user (SECURITY DEFINER). A direct
+    -- insert would let a user delete their row and re-create it with any value
+    -- (the Self manage policy also allows DELETE), so it is always rejected.
+    RAISE EXCEPTION 'No tenés permiso para crear perfiles.' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.role                IS DISTINCT FROM OLD.role
+     OR NEW.is_active          IS DISTINCT FROM OLD.is_active
+     OR NEW.plan_id            IS DISTINCT FROM OLD.plan_id
+     OR NEW.plan_name          IS DISTINCT FROM OLD.plan_name
+     OR NEW.plan_status        IS DISTINCT FROM OLD.plan_status
+     OR NEW.payment_status     IS DISTINCT FROM OLD.payment_status
+     OR NEW.subscription_status IS DISTINCT FROM OLD.subscription_status
+     OR NEW.agreement_id       IS DISTINCT FROM OLD.agreement_id
+     OR NEW.producer_id        IS DISTINCT FROM OLD.producer_id
+     OR NEW.supervisor_id      IS DISTINCT FROM OLD.supervisor_id
+     OR NEW.promoter_code      IS DISTINCT FROM OLD.promoter_code
+     OR NEW.is_verified        IS DISTINCT FROM OLD.is_verified
+     OR NEW.is_dni_verified    IS DISTINCT FROM OLD.is_dni_verified
+     OR NEW.credential_issued_at IS DISTINCT FROM OLD.credential_issued_at
+     OR NEW.credential_hash    IS DISTINCT FROM OLD.credential_hash
+     OR NEW.rating             IS DISTINCT FROM OLD.rating
+     OR NEW.review_count       IS DISTINCT FROM OLD.review_count
+     OR NEW.consultation_fee   IS DISTINCT FROM OLD.consultation_fee
+     OR NEW.contract_start_date IS DISTINCT FROM OLD.contract_start_date
+     OR NEW.contract_end_date  IS DISTINCT FROM OLD.contract_end_date
+     OR NEW.first_paid_at      IS DISTINCT FROM OLD.first_paid_at THEN
+    RAISE EXCEPTION 'No tenés permiso para modificar esos datos del perfil.' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.family_group_id IS DISTINCT FROM OLD.family_group_id
+     AND NOT EXISTS (
+       SELECT 1 FROM public.family_groups
+       WHERE id = NEW.family_group_id AND primary_affiliate_id = NEW.id
+     ) THEN
+    RAISE EXCEPTION 'Solo podés vincular tu perfil a un grupo familiar del que sos titular.' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.current_period_quota_used IS DISTINCT FROM OLD.current_period_quota_used
+     AND COALESCE(NEW.current_period_quota_used, 0) < COALESCE(OLD.current_period_quota_used, 0) THEN
+    RAISE EXCEPTION 'No tenés permiso para modificar esos datos del perfil.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
 END;
 $$;

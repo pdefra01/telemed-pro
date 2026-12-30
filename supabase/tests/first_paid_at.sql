@@ -9,7 +9,7 @@
 --   ...0004 admin reconciliation (post_payment_movement)
 --   ...0005 sign-up checkout (post_adhesion_checkout_payment)
 --   ...0006 webhook with no occurred_at
---   ...0007 never pays (stays NULL)
+--   ...0007 no payment until the final guard check (stays NULL, then admin-registered under the authenticated role)
 --   ...00a1 plan
 
 BEGIN;
@@ -123,6 +123,25 @@ SELECT is((SELECT first_paid_at FROM public.profiles WHERE id = 'f1f1f1f1-0000-0
 SELECT is((public.post_adhesion_checkout_payment('f1f1f1f1-0000-0000-0000-0000000000d5'))->>'reason', 'already_posted', 'checkout replay is a no-op');
 SELECT is((SELECT first_paid_at FROM public.profiles WHERE id = 'f1f1f1f1-0000-0000-0000-000000000005'),
   '2026-09-20T12:00:00Z'::timestamptz, 'checkout replay does not change first_paid_at');
+
+-- ── Guard: first_paid_at is privileged like plan_status (patient self-update rejected) ──
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"f1f1f1f1-0000-0000-0000-000000000005","role":"authenticated"}', true);
+SELECT throws_ok($$UPDATE public.profiles SET first_paid_at = '2000-01-01 00:00+00' WHERE id = 'f1f1f1f1-0000-0000-0000-000000000005'$$,
+  '42501', NULL, 'a patient cannot edit its own first_paid_at');
+SELECT throws_ok($$UPDATE public.profiles SET first_paid_at = NULL WHERE id = 'f1f1f1f1-0000-0000-0000-000000000005'$$,
+  '42501', NULL, 'a patient cannot clear its own first_paid_at');
+SELECT lives_ok($$UPDATE public.profiles SET first_paid_at = first_paid_at WHERE id = 'f1f1f1f1-0000-0000-0000-000000000005'$$,
+  'a patient update that leaves first_paid_at unchanged is not rejected');
+SELECT is((SELECT first_paid_at FROM public.profiles WHERE id = 'f1f1f1f1-0000-0000-0000-000000000005'),
+  '2026-09-20T12:00:00Z'::timestamptz, 'rejected self-updates leave first_paid_at unchanged');
+
+-- The definer RPCs still set it when invoked through an API role (admin caller).
+SELECT set_config('request.jwt.claims', '{"sub":"f1f1f1f1-0000-0000-0000-000000000001","role":"authenticated"}', true);
+SELECT public.register_manual_payment('f1f1f1f1-0000-0000-0000-000000000007', '2026-12', 1000, '2026-12-07 09:00+00', 'transferencia', 'R7', false);
+SELECT is((SELECT first_paid_at FROM public.profiles WHERE id = 'f1f1f1f1-0000-0000-0000-000000000007'),
+  '2026-12-07 09:00+00'::timestamptz, 'register_manual_payment still sets first_paid_at under the authenticated role');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;
