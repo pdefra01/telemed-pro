@@ -5,6 +5,7 @@ import {
   Calendar, Award, XCircle, Heart, CreditCard, Users, Loader2, CheckCircle2, RefreshCw, FileText, Unlock, UserX, RotateCcw, Landmark
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { formatAltaDate, computeTenure } from '../../utils/affiliateFicha';
 import { affiliateRepository, DebitRejection, PlanAssignmentFailedError, ProfileFieldsUpdateFailedError } from '../../repositories/AffiliateRepository';
 import { DEBIT_REJECTED_LABEL, debitRejectedCount, debitRejectionDetail } from '../../utils/collections';
 import { adhesionRepository, AdhesionRequest } from '../../repositories/AdhesionRepository';
@@ -667,6 +668,13 @@ const Affiliates: React.FC = () => {
                             <span className="bg-slate-800 px-1.5 py-0.5 rounded mr-2 font-mono">DNI {patient.dni}</span>
                             {patient.email}
                           </div>
+                          {!patient.isAdvisor && (
+                            <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap gap-x-3">
+                              <span>Alta: {formatAltaDate(patient.createdAt) ?? '—'}</span>
+                              <span>Antigüedad: {computeTenure(patient.createdAt, new Date()) ?? '—'}</span>
+                              <span>Primer cobro: {formatAltaDate(patient.firstPaidAt) ?? 'Sin cobros registrados'}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
