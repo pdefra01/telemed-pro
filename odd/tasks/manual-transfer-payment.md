@@ -1,5 +1,5 @@
 # manual-transfer-payment
-Status: PLANNED, not started (parked until there is capacity). Branch off master when started.
+Status: IN PROGRESS since 2026-12-30 (user chose the full plan T1-T10, L8). Delivered as chained PRs: slice 1 = T1-T4 (core), slice 2 = T5, slice 3 = T8-T9, slice 4 = T10. T5b/T5c need a user decision first.
 Goal: an admin can register a bank-transfer payment for an affiliate with a clean trace in the affiliate's account ledger (cuenta corriente), without running the global monthly cycle.
 
 ## Specs
@@ -36,3 +36,4 @@ Goal: an admin can register a bank-transfer payment for an affiliate with a clea
 - L6 (2026-12-03): "para el primer cobro si o si, antiguedad tambien y como dato general en la ficha"
 - L7 (2026-12-03): "el tema de la facturacion mensual, necesito recordatorio de corrida de proceso"; answers: reminder = "Aviso dentro del admin (OCCBilling)", day = "Primer día hábil del mes"
 - L3 (2026-12-03): Velasco facts: profile active/paid, window 2026-12-02..2027-01-02, no invoices, MP preapproval d0a17455d2b24aa7a55dbc4a9537c48c still pending. Options given: (1) don't register, (2) one-off SQL for him only, (3) run global cycle (not recommended). User chose to plan the proper feature instead.
+- L8 (2026-12-30): "si" (start the transfer registration) and scope answer "Todo el plan: T1-T10". New evidence from MP Actividad screenshots (CRISAL account): transfers of $15.000 by Nieva Roberto Sebastian (DNI 25662333, 2026-12-05 21:12), Velasco Lozano Daud Gustavo (DNI 95472972, 2026-12-02 15:33), Trillo Hebe Elena (two of $15.000 on 2026-11-30 22:11 and 22:13). Amount is $15.000 (not 14.999) and Plan Individual base is 29.000 in `plans`; the Individual Plus discount plan costs 15.000, so which plan applies is an open question for T6. Also see engram debit fix PR #167 (separate).
