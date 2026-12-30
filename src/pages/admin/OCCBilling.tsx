@@ -84,6 +84,35 @@ async function fetchReconcileDeferred(): Promise<ReconciliationSummary> {
   return data as ReconciliationSummary;
 }
 
+interface DebitAlertTestResult { sent: number; failed: number; recipients: string[] }
+
+/**
+ * `POST /api/admin/debit-alert-test` (requireAuth, requireAdmin).
+ * Sends a marked test WhatsApp to DEBIT_PAYMENT_ALERT_PHONES (server-side cooldown).
+ */
+async function fetchDebitAlertTest(): Promise<DebitAlertTestResult> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session?.access_token || '';
+
+  const res = await fetch('/api/admin/debit-alert-test', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}` },
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Error al enviar el mensaje de prueba.');
+  }
+  return data as DebitAlertTestResult;
+}
+
+export function formatDebitAlertTestMessage({ sent, failed, recipients }: DebitAlertTestResult): string {
+  const list = recipients.join(', ');
+  if (sent === 0) return `No se pudo enviar el mensaje de prueba a ningún número (${list}). Revisá el gateway de WhatsApp.`;
+  if (failed > 0) return `Mensaje de prueba enviado a ${sent} de ${sent + failed} número(s): ${list}. Falló el envío a ${failed}. Revisá tu WhatsApp.`;
+  return `Mensaje de prueba enviado a ${sent} número(s): ${list}. Revisá tu WhatsApp.`;
+}
+
 const GlassCard: React.FC<{
   children: React.ReactNode;
   className?: string;
@@ -104,6 +133,7 @@ const OCCBilling: React.FC = () => {
   const [failedDebits, setFailedDebits] = useState<PaymentSubscription[]>([]);
   const [unreconciledCount, setUnreconciledCount] = useState(0);
   const [isReconciling, setIsReconciling] = useState(false);
+  const [isTestingAlert, setIsTestingAlert] = useState(false);
   // S4: the cash link send after the monthly cycle is on by default; the admin can opt out.
   const [sendCashLinksAfterCycle, setSendCashLinksAfterCycle] = useState(true);
 
@@ -300,6 +330,19 @@ Atención: el ciclo se completó, pero no se pudieron enviar los links de efecti
     }
   };
 
+  const handleDebitAlertTest = async () => {
+    setIsTestingAlert(true);
+    try {
+      const result = await fetchDebitAlertTest();
+      alert(formatDebitAlertTestMessage(result));
+    } catch (error) {
+      console.error("Error al probar el aviso de cobros", error);
+      alert(error instanceof Error ? error.message : "Error al enviar el mensaje de prueba.");
+    } finally {
+      setIsTestingAlert(false);
+    }
+  };
+
   const handleReconcile = async (invoiceId: string) => {
     try {
       await billingService.reconcileInvoice(invoiceId);
@@ -467,6 +510,13 @@ Atención: el ciclo se completó, pero no se pudieron enviar los links de efecti
               >
                 <RefreshCw size={18} className={isReconciling ? 'animate-spin' : ''} />
                 <span>Conciliar Pagos</span>
+              </button>
+              <button
+                onClick={handleDebitAlertTest}
+                disabled={isTestingAlert}
+                className="flex items-center space-x-2 px-6 py-3 bg-white/5 border border-white/10 text-white rounded-2xl font-bold text-sm hover:bg-white/10 transition-all disabled:opacity-50"
+              >
+                <span>Probar aviso de cobros</span>
               </button>
               <button
                 ref={processCycleButtonRef}

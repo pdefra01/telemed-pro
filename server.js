@@ -25,6 +25,7 @@ import { normalizeEmail, isEmailVerificationRequired, generateOtpCode } from './
 import { createWahaClient, sendPrescriptionViaWhatsApp } from './server/whatsapp.js';
 import { createWhatsappSessionMonitor, buildSessionAlertEmail } from './server/whatsappSessionMonitor.js';
 import { whatsappStatusHandler } from './server/whatsappStatus.js';
+import { debitAlertTestHandler } from './server/debitAlertTestHandler.js';
 import { createWhatsappBot, createSupabaseBotStore, whatsappWebhookHandler } from './server/whatsappBot.js';
 import { createBotLlm } from './server/botLlm.js';
 import { startWhatsappBotRetentionJob } from './server/whatsappBotRetention.js';

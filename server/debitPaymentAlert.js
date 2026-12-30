@@ -12,6 +12,7 @@ const ENV_NAME = 'DEBIT_PAYMENT_ALERT_PHONES';
 
 /** Last 4 digits only, safe for logs. */
 const mask = (phone) => `***${String(phone).slice(-4)}`;
+export const maskPhone = mask;
 
 /**
  * @returns {{ phones: string[] }} normalized, deduplicated phones. Invalid
